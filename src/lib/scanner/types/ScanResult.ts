@@ -1,0 +1,48 @@
+import type { Finding, Sighting } from './Finding';
+import type { Outcome } from './Outcome';
+import type { RobotsFileStatus } from './PageLoader';
+
+/**
+ * A Detected Component as saved with a scan. Where it was seen is kept so the
+ * result can be matched again later, against newer Advisory data.
+ */
+export interface ComponentVersion {
+  name: string;
+  version: string;
+  sightings: Sighting[];
+}
+
+export interface ScannedPage {
+  address: string;
+}
+
+/**
+ * The structured result of one scan. It is saved beside the Report so the
+ * Report can be regenerated and scans compared later.
+ */
+export interface ScanResult {
+  enteredAddress: string;
+  /** The origin the Entered Address led to, or null when it never answered. */
+  target: string | null;
+  outcome: Outcome;
+  /** Plain-words reason for a Blocked or Unreachable Outcome. */
+  outcomeDetail: string | null;
+  /** ISO 8601 timestamps. */
+  startedAt: string;
+  finishedAt: string;
+  scannedPages: ScannedPage[];
+  findings: Finding[];
+  /** The Page Budget this scan ran under. */
+  pageBudget: number;
+  /** Linked pages the Target's robots.txt asked crawlers to stay out of; none were requested. */
+  pagesAskedToAvoid: number;
+  robotsFile: RobotsFileStatus;
+  /** Name of the Advisory data used, or null when components were not checked. */
+  advisorySource: string | null;
+  /** ISO 8601 date that data was current as of. Every Report states it (ADR 0004). */
+  advisoriesAsOf: string | null;
+  /** Every component the scan identified, whether or not an Advisory matches it. */
+  detectedComponents: ComponentVersion[];
+  /** Titles of the Checks this scan ran, for the Coverage Statement. */
+  checksPerformed: string[];
+}

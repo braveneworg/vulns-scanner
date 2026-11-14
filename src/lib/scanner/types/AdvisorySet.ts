@@ -1,0 +1,39 @@
+import type { VersionRange } from '@/lib/scanner/components/version-compare';
+
+import type { Severity } from './Severity';
+
+/** A published record that specific versions of a library contain a known vulnerability. */
+export interface Advisory {
+  summary: string;
+  severity: Severity;
+  /** Public identifiers such as `CVE-2020-11023` or `GHSA-…`. */
+  identifiers: string[];
+  /** Web addresses with more detail, as published with the Advisory. */
+  references: string[];
+  range: VersionRange;
+}
+
+/**
+ * How a library is recognised. Patterns are regular-expression sources from
+ * the advisory data with one capture group for the version; runtime
+ * expressions are JavaScript that reads the version from a running page.
+ */
+export interface LibrarySignatures {
+  addressPatterns: string[];
+  fileNamePatterns: string[];
+  runtimeExpressions: string[];
+}
+
+export interface Library {
+  name: string;
+  signatures: LibrarySignatures;
+  advisories: Advisory[];
+}
+
+/** One source's local copy of Advisories, with the date every Report must state. */
+export interface AdvisorySet {
+  sourceName: string;
+  /** ISO 8601 date the copy was current as of. */
+  asOf: string;
+  libraries: Library[];
+}
