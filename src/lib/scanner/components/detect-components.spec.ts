@@ -1,7 +1,7 @@
 import { buildObservation } from '@/lib/scanner/checks/observation-fixture';
 import type { Library } from '@/lib/scanner/types/AdvisorySet';
 
-import { componentFindings, detectComponents, runtimeExpressionsOf } from './detect-components';
+import { componentFindings, contentPatternsOf, detectComponents, runtimeExpressionsOf } from './detect-components';
 
 const JQUERY_GLOBAL = '(window.jQuery || window.$).fn.jquery';
 
@@ -11,6 +11,7 @@ const jquery: Library = {
     addressPatterns: ['/(§§version§§)/jquery(\\.min)?\\.js'],
     fileNamePatterns: ['jquery-(§§version§§)(\\.min)?\\.js'],
     runtimeExpressions: [JQUERY_GLOBAL, "require('jquery').fn.jquery"],
+    contentPatterns: ['/\\*! jQuery v(§§version§§)'],
   },
   advisories: [
     {
@@ -32,7 +33,7 @@ const jquery: Library = {
 
 const broken: Library = {
   name: 'broken',
-  signatures: { addressPatterns: ['(unclosed'], fileNamePatterns: [], runtimeExpressions: [] },
+  signatures: { addressPatterns: ['(unclosed'], fileNamePatterns: [], runtimeExpressions: [], contentPatterns: [] },
   advisories: jquery.advisories,
 };
 
@@ -45,6 +46,14 @@ const pageWith = (overrides: Parameters<typeof buildObservation>[0]) =>
 describe('runtimeExpressionsOf', () => {
   it('lists every expression the browser should evaluate, once each', () => {
     expect(runtimeExpressionsOf([jquery, jquery])).toEqual([JQUERY_GLOBAL, "require('jquery').fn.jquery"]);
+  });
+});
+
+const JQUERY_BANNER = String.raw`/\*! jQuery v([0-9][0-9.a-z_\-]+)`;
+
+describe('contentPatternsOf', () => {
+  it('lists every pattern the browser should look for in script files, with the version placeholder filled in', () => {
+    expect(contentPatternsOf([jquery, broken, jquery])).toEqual([JQUERY_BANNER]);
   });
 });
 
@@ -83,6 +92,36 @@ describe('detectComponents', () => {
         sightings: [{ pageAddress: HOME, evidence: ['The running page reported version 3.3.1'] }],
       },
     ]);
+  });
+
+  it('identifies a library bundled into a script file from recognisable text in its code', () => {
+    const observation = pageWith({
+      contentMatches: [{ pattern: JQUERY_BANNER, version: '3.6.0', scriptAddress: 'https://example.com/app.3f9c.js' }],
+    });
+
+    expect(detectComponents([observation], LIBRARIES)).toEqual([
+      {
+        name: 'jquery',
+        version: '3.6.0',
+        sightings: [{ pageAddress: HOME, evidence: ['Found in the code of https://example.com/app.3f9c.js'] }],
+      },
+    ]);
+  });
+
+  it('ignores a content match for a pattern no library owns', () => {
+    const observation = pageWith({
+      contentMatches: [{ pattern: 'secret v(.*)', version: '1.0.0', scriptAddress: 'https://example.com/a.js' }],
+    });
+
+    expect(detectComponents([observation], LIBRARIES)).toEqual([]);
+  });
+
+  it('ignores a content match whose version is not a version', () => {
+    const observation = pageWith({
+      contentMatches: [{ pattern: JQUERY_BANNER, version: '<script>', scriptAddress: 'https://example.com/a.js' }],
+    });
+
+    expect(detectComponents([observation], LIBRARIES)).toEqual([]);
   });
 
   it('reports one component when several signatures agree, with all the evidence', () => {

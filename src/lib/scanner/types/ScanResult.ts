@@ -43,6 +43,8 @@ export interface ScanResult {
   advisoriesAsOf: string | null;
   /** When the saved result was last matched against newer Advisory data, or null if never. */
   advisoriesRecheckedAt: string | null;
+  /** Script files that were too large or too slow to look inside for bundled libraries. */
+  unexaminedScriptCount: number;
   /** Every component the scan identified, whether or not an Advisory matches it. */
   detectedComponents: ComponentVersion[];
   /** Titles of the Checks this scan ran, for the Coverage Statement. */

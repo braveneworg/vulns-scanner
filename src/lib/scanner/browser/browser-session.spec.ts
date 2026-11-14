@@ -25,11 +25,34 @@ const RUNTIME_ANSWERS = new Map<string, unknown>([
 
 const elementsFor = (selector: string): object[] => (selector.startsWith('script') ? scripts : anchors);
 
-const buildPage = () => ({
+interface FakeResource {
+  url: () => string;
+  request: () => { resourceType: () => string };
+  text: () => Promise<string>;
+}
+
+const resource = (address: string, body: string | Error, resourceType = 'script'): FakeResource => ({
+  url: () => address,
+  request: () => ({ resourceType: () => resourceType }),
+  text: () => (typeof body === 'string' ? Promise.resolve(body) : Promise.reject(body)),
+});
+
+type PageFunction = (argument: unknown) => unknown;
+
+const buildPage = (resources: FakeResource[] = []) => ({
   goto: vi.fn().mockResolvedValue(fakeResponse),
   close: vi.fn().mockResolvedValue(undefined),
-  // Stands in for the page: answers by which known expression the evaluated source contains.
-  evaluate: vi.fn((source: string) => {
+  // Hands over the page's network responses as soon as something listens for them.
+  on: vi.fn((_event: string, listener: (response: FakeResource) => void) => {
+    resources.forEach(listener);
+  }),
+  // Stands in for the page. A function is run with its argument, as the browser would run it;
+  // a string is answered by which known expression it contains.
+  evaluate: vi.fn((source: string | PageFunction, argument?: unknown) => {
+    if (typeof source === 'function') {
+      return Promise.resolve(source(argument));
+    }
+
     const known = [...RUNTIME_ANSWERS.keys()].find((expression) => source.includes(expression));
 
     return known === undefined
@@ -204,6 +227,144 @@ describe('openBrowserSession', () => {
       await loadPage('https://example.com/about');
 
       expect(newContext).toHaveBeenCalledOnce();
+    });
+  });
+
+  describe('looking inside script files for bundled libraries', () => {
+    const BANNER = String.raw`/\*! jQuery v([0-9][0-9.a-z_\-]+)`;
+    const APP = 'https://www.example.com/app.3f9c.js';
+    const bundle = resource(APP, 'var a=1;/*! jQuery v3.6.0 | (c) OpenJS */var b=2;');
+    const open = () => openBrowserSession({ contentPatterns: [BANNER, '(unclosed', 'never-matches-(x)'] });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('records which pattern matched, the version it captured and the script it was in', async () => {
+      launchWith(buildPage([bundle]));
+      const { loadPage } = await open();
+
+      await expect(loadPage('https://example.com/')).resolves.toMatchObject({
+        observation: {
+          contentMatches: [{ pattern: BANNER, version: '3.6.0', scriptAddress: APP }],
+          unexaminedScripts: [],
+        },
+      });
+    });
+
+    it('looks only at scripts, not at other files the page loads', async () => {
+      launchWith(buildPage([resource('https://www.example.com/site.css', '/*! jQuery v1.0.0 */', 'stylesheet')]));
+      const { loadPage } = await open();
+
+      await expect(loadPage('https://example.com/')).resolves.toMatchObject({
+        observation: { contentMatches: [] },
+      });
+    });
+
+    it('does the matching in a separate blank page and closes it, so a slow match cannot stall the app', async () => {
+      const { page } = launchWith(buildPage([bundle]));
+      const { loadPage } = await open();
+
+      await loadPage('https://example.com/');
+
+      // Once for the Scanned Page's tab, once for the page the matching ran in.
+      expect(page.close).toHaveBeenCalledTimes(2);
+    });
+
+    it('gives up on a script whose matching takes too long, and says which', async () => {
+      vi.useFakeTimers();
+      const page = buildPage([bundle]);
+
+      page.evaluate.mockReturnValue(new Promise(() => undefined));
+      launchWith(page);
+      const { loadPage } = await open();
+      const loading = loadPage('https://example.com/');
+
+      await vi.advanceTimersByTimeAsync(3000);
+
+      await expect(loading).resolves.toMatchObject({
+        observation: { contentMatches: [], unexaminedScripts: [APP] },
+      });
+    });
+
+    it('still closes the page a slow match was abandoned in', async () => {
+      vi.useFakeTimers();
+      const page = buildPage([bundle]);
+
+      page.evaluate.mockReturnValue(new Promise(() => undefined));
+      launchWith(page);
+      const { loadPage } = await open();
+      const loading = loadPage('https://example.com/');
+
+      await vi.advanceTimersByTimeAsync(3000);
+      await loading;
+
+      expect(page.close).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not look inside a script larger than 5 MB, and says which', async () => {
+      const page = buildPage([resource(APP, `/*! jQuery v3.6.0 */${'x'.repeat(5_000_001)}`)]);
+
+      launchWith(page);
+      const { loadPage } = await open();
+
+      await expect(loadPage('https://example.com/')).resolves.toMatchObject({
+        observation: { contentMatches: [], unexaminedScripts: [APP] },
+      });
+    });
+
+    it('lists a script whose body could not be read', async () => {
+      launchWith(buildPage([resource(APP, new Error('No resource with given identifier found'))]));
+      const { loadPage } = await open();
+
+      await expect(loadPage('https://example.com/')).resolves.toMatchObject({
+        observation: { unexaminedScripts: [APP] },
+      });
+    });
+
+    it('lists a script whose matching failed inside the browser', async () => {
+      const page = buildPage([bundle]);
+
+      page.evaluate.mockRejectedValue(new Error('Target page, context or browser has been closed'));
+      launchWith(page);
+      const { loadPage } = await open();
+
+      await expect(loadPage('https://example.com/')).resolves.toMatchObject({
+        observation: { unexaminedScripts: [APP] },
+      });
+    });
+
+    it('examines a script once per scan, however many pages load it', async () => {
+      const { page } = launchWith(buildPage([bundle]));
+      const { loadPage } = await open();
+
+      await loadPage('https://example.com/');
+      await loadPage('https://example.com/about');
+
+      await expect(loadPage('https://example.com/contact')).resolves.toMatchObject({
+        observation: { contentMatches: [{ version: '3.6.0' }] },
+      });
+      expect(page.evaluate).toHaveBeenCalledOnce();
+    });
+
+    it('truncates an overlong captured version', async () => {
+      launchWith(buildPage([resource(APP, `/*! jQuery v${'9'.repeat(500)} */`)]));
+      const { loadPage } = await open();
+
+      await expect(loadPage('https://example.com/')).resolves.toMatchObject({
+        observation: { contentMatches: [{ version: '9'.repeat(64) }] },
+      });
+    });
+
+    it('reads no script bodies when it was given no patterns', async () => {
+      const page = buildPage([bundle]);
+
+      launchWith(page);
+      const { loadPage } = await openBrowserSession();
+
+      await loadPage('https://example.com/');
+
+      expect([page.on.mock.calls.length, page.evaluate.mock.calls.length]).toEqual([0, 0]);
     });
   });
 

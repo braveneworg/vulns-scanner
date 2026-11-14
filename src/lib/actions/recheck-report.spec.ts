@@ -30,6 +30,7 @@ const savedResult: ScanResult = {
   advisorySource: 'Retire.js repository',
   advisoriesAsOf: '2026-11-11T21:21:53Z',
   advisoriesRecheckedAt: null,
+  unexaminedScriptCount: 0,
   detectedComponents: [{ name: 'jquery', version: '3.4.1', sightings: [] }],
   checksPerformed: [],
 };
@@ -45,7 +46,7 @@ describe('recheckReport', () => {
       libraries: [
         {
           name: 'jquery',
-          signatures: { addressPatterns: [], fileNamePatterns: [], runtimeExpressions: [] },
+          signatures: { addressPatterns: [], fileNamePatterns: [], runtimeExpressions: [], contentPatterns: [] },
           advisories: [
             {
               summary: 'XSS',

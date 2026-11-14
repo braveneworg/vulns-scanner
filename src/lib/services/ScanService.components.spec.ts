@@ -11,7 +11,12 @@ const advisories: AdvisorySet = {
   libraries: [
     {
       name: 'jquery',
-      signatures: { addressPatterns: [], fileNamePatterns: ['jquery-(§§version§§)\\.js'], runtimeExpressions: [] },
+      signatures: {
+        addressPatterns: [],
+        fileNamePatterns: ['jquery-(§§version§§)\\.js'],
+        runtimeExpressions: [],
+        contentPatterns: [],
+      },
       advisories: [
         {
           summary: 'XSS',
@@ -24,7 +29,12 @@ const advisories: AdvisorySet = {
     },
     {
       name: 'vue',
-      signatures: { addressPatterns: [], fileNamePatterns: ['vue-(§§version§§)\\.js'], runtimeExpressions: [] },
+      signatures: {
+        addressPatterns: [],
+        fileNamePatterns: ['vue-(§§version§§)\\.js'],
+        runtimeExpressions: [],
+        contentPatterns: [],
+      },
       advisories: [
         {
           summary: 'ReDoS',
@@ -51,6 +61,7 @@ const scan = (load: PageLoad, advisorySet?: AdvisorySet): Promise<ScanResult> =>
     entry: { enteredAddress: 'example.com', candidates: ['https://example.com/'], schemeTyped: true },
     browser: { loadPage: () => Promise.resolve(load), readRobotsFile: () => Promise.resolve({ status: 'missing' }) },
     advisories: advisorySet,
+    pause: () => Promise.resolve(),
   });
 
 describe('runScan component detection', () => {
@@ -79,6 +90,21 @@ describe('runScan component detection', () => {
     expect(detectedComponents.find(({ name }) => name === 'vue')?.sightings).toEqual([
       { pageAddress: 'https://example.com/', evidence: ['Loaded from https://example.com/js/vue-3.4.0.js'] },
     ]);
+  });
+
+  it('counts the script files that could not be looked inside, each once', async () => {
+    const page: PageLoad = {
+      kind: 'loaded',
+      observation: buildObservation({
+        unexaminedScripts: [
+          'https://example.com/huge.js',
+          'https://example.com/slow.js',
+          'https://example.com/huge.js',
+        ],
+      }),
+    };
+
+    await expect(scan(page, advisories)).resolves.toMatchObject({ unexaminedScriptCount: 2 });
   });
 
   it('records which Advisory data was used and how current it was', async () => {

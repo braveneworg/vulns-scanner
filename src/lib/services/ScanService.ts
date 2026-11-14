@@ -238,6 +238,7 @@ type Examination = Pick<
   | 'pagesAskedToAvoid'
   | 'robotsFile'
   | 'detectedComponents'
+  | 'unexaminedScriptCount'
   | 'checksPerformed'
 >;
 
@@ -261,6 +262,7 @@ const examineTarget = async (
     pagesAskedToAvoid: crawl.pagesAskedToAvoid,
     robotsFile: robots.status,
     detectedComponents: components,
+    unexaminedScriptCount: new Set(crawl.observations.flatMap(({ unexaminedScripts }) => unexaminedScripts)).size,
     checksPerformed: CHECK_CATALOGUE.map(({ title }) => title),
   };
 };
@@ -290,6 +292,7 @@ export const runScan = async (options: RunScanOptions): Promise<ScanResult> => {
     advisorySource: scan.advisorySource,
     advisoriesAsOf: scan.advisoriesAsOf,
     advisoriesRecheckedAt: null,
+    unexaminedScriptCount: 0,
     detectedComponents: [],
   };
   const load = await loadEntryPage(entry, browser.loadPage);

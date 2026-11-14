@@ -25,6 +25,8 @@ interface LibraryMatcher {
   addressPatterns: RegExp[];
   fileNamePatterns: RegExp[];
   runtimeExpressions: string[];
+  /** Pattern sources exactly as handed to the browser, which reports its matches by source. */
+  contentPatterns: string[];
 }
 
 /** The advisory data writes this where a version belongs in a pattern. */
@@ -33,21 +35,28 @@ const VERSION_PATTERN = String.raw`[0-9][0-9.a-z_\-]+`;
 const LOOKS_LIKE_VERSION = /^\d[\w.+-]{0,40}$/;
 const MAX_ADDRESS_LENGTH = 2048;
 
-const compilePatterns = (sources: string[]): RegExp[] =>
-  sources.flatMap((source) => {
-    try {
-      return [new RegExp(source.replaceAll(VERSION_PLACEHOLDER, VERSION_PATTERN))];
-    } catch {
-      // One bad signature in the data must not stop a scan.
-      return [];
-    }
-  });
+const fillInVersion = (source: string): string => source.replaceAll(VERSION_PLACEHOLDER, VERSION_PATTERN);
+
+const compiles = (source: string): boolean => {
+  try {
+    return new RegExp(source) instanceof RegExp;
+  } catch {
+    // One bad signature in the data must not stop a scan.
+    return false;
+  }
+};
+
+/** The usable pattern sources, with the version placeholder filled in. */
+const patternSources = (sources: string[]): string[] => sources.map(fillInVersion).filter(compiles);
+
+const compilePatterns = (sources: string[]): RegExp[] => patternSources(sources).map((source) => new RegExp(source));
 
 const toMatcher = ({ name, signatures }: Library): LibraryMatcher => ({
   name,
   addressPatterns: compilePatterns(signatures.addressPatterns),
   fileNamePatterns: compilePatterns(signatures.fileNamePatterns),
   runtimeExpressions: signatures.runtimeExpressions,
+  contentPatterns: patternSources(signatures.contentPatterns),
 });
 
 /** The version pattern is greedy enough to swallow a `.min` suffix, so it is trimmed off, as Retire.js does. */
@@ -76,9 +85,15 @@ const versionsOnPage = (matcher: LibraryMatcher, observation: Observation): Map<
   const fromRuntime = observation.runtimeValues
     .filter(({ expression }) => matcher.runtimeExpressions.includes(expression))
     .map(({ value }): [string, string] => [value, `The running page reported version ${value}`]);
+  const fromContent = observation.contentMatches
+    .filter(({ pattern }) => matcher.contentPatterns.includes(pattern))
+    .map(({ version, scriptAddress }): [string, string] => [
+      version.replace(/[.-]min$/, ''),
+      `Found in the code of ${scriptAddress}`,
+    ]);
   const versions = new Map<string, string[]>();
 
-  for (const [version, evidence] of [...fromScripts, ...fromRuntime]) {
+  for (const [version, evidence] of [...fromScripts, ...fromRuntime, ...fromContent]) {
     if (version !== undefined && LOOKS_LIKE_VERSION.test(version)) {
       versions.set(version, [...new Set([...(versions.get(version) ?? []), evidence])]);
     }
@@ -105,6 +120,15 @@ const detectLibrary = (matcher: LibraryMatcher, observations: Observation[]): De
 /** Every expression the browser should evaluate in each page so that libraries can report their own version. */
 export const runtimeExpressionsOf = (libraries: Library[]): string[] => [
   ...new Set(libraries.flatMap(({ signatures }) => signatures.runtimeExpressions)),
+];
+
+/**
+ * Every pattern the browser should look for inside the script files a page
+ * loads, so that a library bundled into the Target's own code is recognised.
+ * The browser reports each match by the pattern's source.
+ */
+export const contentPatternsOf = (libraries: Library[]): string[] => [
+  ...new Set(libraries.flatMap(({ signatures }) => patternSources(signatures.contentPatterns))),
 ];
 
 /**

@@ -265,7 +265,7 @@
       "rules": { "security/detect-non-literal-fs-filename": "off" }
     },
     {
-      "files": ["src/lib/scanner/components/detect-components.ts"],
+      "files": ["src/lib/scanner/components/detect-components.ts", "src/lib/scanner/browser/browser-session.ts"],
       "rules": { "security/detect-non-literal-regexp": "off" }
     },
     {

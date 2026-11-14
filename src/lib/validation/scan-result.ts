@@ -62,6 +62,7 @@ export const scanResultSchema: z.ZodType<ScanResult> = z.object({
   advisorySource: z.string().nullable(),
   advisoriesAsOf: z.string().nullable(),
   advisoriesRecheckedAt: z.string().nullable(),
+  unexaminedScriptCount: z.number().int().nonnegative(),
   detectedComponents: z.array(z.object({ name: z.string(), version: z.string(), sightings: sightingsSchema })),
   checksPerformed: z.array(z.string()),
 });

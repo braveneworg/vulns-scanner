@@ -35,6 +35,7 @@ const buildResult = (overrides: Partial<ScanResult> = {}): ScanResult => ({
   advisorySource: 'Retire.js repository',
   advisoriesAsOf: '2026-11-11T21:21:53Z',
   advisoriesRecheckedAt: null,
+  unexaminedScriptCount: 0,
   detectedComponents: [{ name: 'jquery', version: '3.7.1', sightings: [] }],
   checksPerformed: ['Missing Referrer-Policy'],
   ...overrides,

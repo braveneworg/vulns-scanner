@@ -1,8 +1,8 @@
 import 'server-only';
 
-import { type Browser, type BrowserContext, chromium, type Page } from 'playwright-core';
+import { type Browser, type BrowserContext, chromium, type Page, type Response } from 'playwright-core';
 
-import type { Observation, RuntimeValue } from '@/lib/scanner/types/Observation';
+import type { ContentMatch, Observation, RuntimeValue } from '@/lib/scanner/types/Observation';
 import type { PageLoad, RobotsFile, ScanBrowser } from '@/lib/scanner/types/PageLoader';
 
 import { describeLoadFailure, type LoadFailure } from './load-failure';
@@ -24,19 +24,46 @@ const LINK_SELECTOR = 'a[href]';
 const SCRIPT_SELECTOR = 'script[src]';
 /** Longer than any real version; keeps a hostile page from handing back megabytes. */
 const MAX_RUNTIME_VALUE_LENGTH = 64;
+const MAX_SCRIPT_LENGTH = 5_000_000;
+/**
+ * Ordinary script files take a fraction of a second to match. A file written
+ * to make one pattern backtrack was measured at over three minutes.
+ */
+const CONTENT_MATCH_TIMEOUT_MS = 3000;
 const NO_RESPONSE: LoadFailure = { kind: 'unreachable', reason: 'The page could not be loaded.' };
 
 export interface BrowserSession extends ScanBrowser {
   close: () => Promise<void>;
 }
 
+export interface BrowserSessionOptions {
+  /** Expressions to evaluate in every page, from the advisory data's runtime signatures. */
+  runtimeExpressions?: string[];
+  /** Regular-expression sources to look for inside the script files a page loads. */
+  contentPatterns?: string[];
+}
+
 /** What the browser saw of a page, before the session adds what it knows about the certificate. */
 type PageRecord = Omit<Observation, 'certificateProblem' | 'httpsUnavailable'>;
+
+type PatternHit = Omit<ContentMatch, 'scriptAddress'>;
+
+/** What looking inside one script file found, or null when it could not be looked inside. */
+type ScriptExamination = PatternHit[] | null;
 
 interface DistrustedCertificate {
   /** The origin whose certificate the browser rejected. */
   origin: string;
   problem: string;
+}
+
+interface RecordOptions {
+  context: BrowserContext;
+  address: string;
+  runtimeExpressions: string[];
+  contentPatterns: string[];
+  /** Script files already looked inside during this scan, by address. */
+  examinedScripts: Map<string, ScriptExamination>;
 }
 
 /**
@@ -67,20 +94,106 @@ const askPage = async (page: Page, expressions: string[]): Promise<RuntimeValue[
   });
 };
 
-interface RecordOptions {
-  context: BrowserContext;
-  address: string;
-  runtimeExpressions: string[];
-}
+/**
+ * Runs inside a browser page, not in this process, so it must stand alone: no
+ * imports, no outer variables. A pattern that does not compile is skipped.
+ */
+const findPatterns = ({ text, patterns }: { text: string; patterns: string[] }): PatternHit[] =>
+  patterns.flatMap((pattern) => {
+    try {
+      const version = new RegExp(pattern).exec(text)?.[1];
 
-const recordPage = async ({
-  context,
-  address,
-  runtimeExpressions,
-}: RecordOptions): Promise<PageRecord | LoadFailure> => {
+      return version === undefined ? [] : [{ pattern, version: version.slice(0, 64) }];
+    } catch {
+      return [];
+    }
+  });
+
+/**
+ * Matches third-party patterns against script text the Target controls,
+ * inside a blank page of the browser. Doing it there, and not in this
+ * process, is the point: a match that runs away is abandoned by closing the
+ * page, and the app — Cancel included — never stops responding.
+ */
+const matchInSandbox = async (
+  context: BrowserContext,
+  text: string,
+  patterns: string[]
+): Promise<ScriptExamination> => {
+  const sandbox = await context.newPage();
+  const timeLimit = Promise.withResolvers<null>();
+  const timer = setTimeout(() => {
+    timeLimit.resolve(null);
+  }, CONTENT_MATCH_TIMEOUT_MS);
+
+  try {
+    return await Promise.race([
+      sandbox.evaluate(findPatterns, { text, patterns }).catch(() => null),
+      timeLimit.promise,
+    ]);
+  } finally {
+    clearTimeout(timer);
+    await sandbox.close();
+  }
+};
+
+const examineScript = async (
+  response: Response,
+  { context, contentPatterns }: RecordOptions
+): Promise<ScriptExamination> => {
+  // The body may be gone (a redirect, an evicted cache entry); that is a script not examined, not a failed scan.
+  const text = await response.text().catch(() => null);
+
+  return text === null || text.length > MAX_SCRIPT_LENGTH ? null : matchInSandbox(context, text, contentPatterns);
+};
+
+/** Looks inside each script file the page loaded, once per scan, one at a time. */
+const examineScripts = async (
+  responses: Response[],
+  options: RecordOptions
+): Promise<Pick<Observation, 'contentMatches' | 'unexaminedScripts'>> => {
+  const contentMatches: ContentMatch[] = [];
+  const unexaminedScripts: string[] = [];
+
+  for (const response of responses) {
+    const scriptAddress = response.url();
+    const examination = options.examinedScripts.has(scriptAddress)
+      ? (options.examinedScripts.get(scriptAddress) ?? null)
+      : await examineScript(response, options);
+
+    options.examinedScripts.set(scriptAddress, examination);
+
+    if (examination === null) {
+      unexaminedScripts.push(scriptAddress);
+    } else {
+      contentMatches.push(...examination.map((hit) => ({ ...hit, scriptAddress })));
+    }
+  }
+
+  return { contentMatches, unexaminedScripts };
+};
+
+/** Collects the script files a page loads, but only when there is something to look for in them. */
+const watchScripts = (page: Page, contentPatterns: string[]): Response[] => {
+  const scriptResponses: Response[] = [];
+
+  if (contentPatterns.length > 0) {
+    page.on('response', (response) => {
+      if (response.request().resourceType() === 'script') {
+        scriptResponses.push(response);
+      }
+    });
+  }
+
+  return scriptResponses;
+};
+
+const recordPage = async (options: RecordOptions): Promise<PageRecord | LoadFailure> => {
+  const { context, address, runtimeExpressions, contentPatterns } = options;
   const page = await context.newPage();
 
   try {
+    const scriptResponses = watchScripts(page, contentPatterns);
     const response = await page.goto(address, { waitUntil: 'load', timeout: NAVIGATION_TIMEOUT_MS });
 
     if (response === null) {
@@ -89,11 +202,10 @@ const recordPage = async ({
 
     const metaTags = await page.locator(META_POLICY_SELECTOR).all();
     const metaContents = await Promise.all(metaTags.map((metaTag) => metaTag.getAttribute('content')));
-    // `href` read as a property is the address the browser resolved, not the text of the attribute.
+    // `href` and `src` read as properties are the addresses the browser resolved, not the text of the attributes.
     const links = await page
       .locator(LINK_SELECTOR)
       .evaluateAll((anchors) => anchors.map((anchor) => (anchor as HTMLAnchorElement).href));
-
     const scriptAddresses = await page
       .locator(SCRIPT_SELECTOR)
       .evaluateAll((scripts) => scripts.map((script) => (script as HTMLScriptElement).src));
@@ -106,6 +218,7 @@ const recordPage = async ({
       links,
       scriptAddresses,
       runtimeValues: await askPage(page, runtimeExpressions),
+      ...(await examineScripts(scriptResponses, options)),
     };
   } catch (error) {
     return describeLoadFailure(error);
@@ -139,23 +252,23 @@ const readRobots = async (context: BrowserContext, target: string): Promise<Robo
 };
 
 /** Launches the headless browser. The caller must `close()` the session when the scan ends. */
-export interface BrowserSessionOptions {
-  /** Expressions to evaluate in every page, from the advisory data's runtime signatures. */
-  runtimeExpressions?: string[];
-}
-
 export const openBrowserSession = async ({
   runtimeExpressions = [],
+  contentPatterns = [],
 }: BrowserSessionOptions = {}): Promise<BrowserSession> => {
   const browser = await chromium.launch({ headless: true });
+  const examinedScripts = new Map<string, ScriptExamination>();
   let context = await openContext(browser, false);
   let distrusted: DistrustedCertificate | null = null;
 
-  const toLoad = (record: PageRecord): PageLoad => {
-    const certificateProblem =
-      distrusted !== null && new URL(record.pageAddress).origin === distrusted.origin ? distrusted.problem : null;
+  const record = (address: string): Promise<PageRecord | LoadFailure> =>
+    recordPage({ context, address, runtimeExpressions, contentPatterns, examinedScripts });
 
-    return { kind: 'loaded', observation: { ...record, certificateProblem, httpsUnavailable: false } };
+  const toLoad = (pageRecord: PageRecord): PageLoad => {
+    const certificateProblem =
+      distrusted !== null && new URL(pageRecord.pageAddress).origin === distrusted.origin ? distrusted.problem : null;
+
+    return { kind: 'loaded', observation: { ...pageRecord, certificateProblem, httpsUnavailable: false } };
   };
 
   /**
@@ -167,27 +280,30 @@ export const openBrowserSession = async ({
     await context.close();
     context = await openContext(browser, true);
 
-    const record = await recordPage({ context, address, runtimeExpressions });
+    const pageRecord = await record(address);
 
-    if (isFailure(record)) {
-      return { kind: 'unreachable', reason: record.kind === 'certificate' ? record.problem : record.reason };
+    if (isFailure(pageRecord)) {
+      return {
+        kind: 'unreachable',
+        reason: pageRecord.kind === 'certificate' ? pageRecord.problem : pageRecord.reason,
+      };
     }
 
     // Redirects may have led elsewhere; the certificate that failed belongs to where the page ended up.
-    distrusted = { origin: new URL(record.pageAddress).origin, problem };
+    distrusted = { origin: new URL(pageRecord.pageAddress).origin, problem };
 
-    return toLoad(record);
+    return toLoad(pageRecord);
   };
 
   return {
     loadPage: async (address) => {
-      const record = await recordPage({ context, address, runtimeExpressions });
+      const pageRecord = await record(address);
 
-      if (!isFailure(record)) {
-        return toLoad(record);
+      if (!isFailure(pageRecord)) {
+        return toLoad(pageRecord);
       }
 
-      return record.kind === 'certificate' ? loadPastCertificate(address, record.problem) : record;
+      return pageRecord.kind === 'certificate' ? loadPastCertificate(address, pageRecord.problem) : pageRecord;
     },
     readRobotsFile: (target) => readRobots(context, target),
     close: () => browser.close(),

@@ -23,14 +23,21 @@ enabled.
 - The Retire.js repository is Apache-2.0, so an unmodified copy is committed
   under `data/advisories/` with its licence text and the commit it came from.
   It goes stale unless refreshed by hand; `data/advisories/README.md` says how.
-- Front-end detection uses three of the repository's signature kinds: the
-  address a script is served from, its file name, and expressions evaluated in
-  the running page. Its file-content signatures are not used yet. They are
-  third-party regular expressions that would run over megabytes of
-  Target-supplied script, and one slow match would freeze the app's single
-  thread, Cancel button included. Until that matching is isolated (a worker or
-  the browser itself), a library bundled into a Target's own script files goes
-  undetected, and the Coverage Statement says so.
+- Front-end detection uses four of the repository's signature kinds: the
+  address a script is served from, its file name, expressions evaluated in the
+  running page, and text inside script files. The last is what finds a library
+  bundled into a Target's own code. Its hash and syntax-tree signatures, and
+  its list of backdoored scripts, are not used.
+- File-content signatures are third-party regular expressions run over script
+  text the Target controls. One of them took 203 seconds on a 2.4 MB file
+  written to make it backtrack; ordinary 3 MB bundles take about a quarter of
+  a second for all 208. So the matching never runs in the app's own process
+  (ADR 0003): a script that takes longer than three seconds, or is larger than
+  5 MB, is skipped and counted in the Coverage Statement.
+- A saved result keeps every Detected Component with where it was seen, so it
+  can be matched again against newer Advisory data without a new scan. It
+  cannot gain a library the scan did not recognise at the time: script files
+  are not kept.
 - The public NVD API allows 5 requests per rolling 30 seconds without a key and
   50 with one, so lookups are cached per component version and a scan must not
   depend on a key being present.
