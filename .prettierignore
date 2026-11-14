@@ -1,3 +1,7 @@
+# Third-party advisory data, kept byte-for-byte as published (see data/advisories/README.md)
+data/advisories/retire-js-repository.json
+data/advisories/RETIRE-JS-LICENSE.txt
+
 # Dependencies
 node_modules
 .pnp

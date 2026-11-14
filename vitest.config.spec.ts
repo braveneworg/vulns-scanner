@@ -143,6 +143,7 @@ describe('the measured source set', () => {
     expect(measuredFiles(resolveExclude())).toEqual([
       'src/app/page.tsx',
       'src/hooks/use-mobile.ts',
+      'src/lib/repositories/AdvisoryRepository.ts',
       'src/lib/scanner/checks/header-checks.ts',
       'src/lib/scanner/checks/observation-fixture.ts',
       'src/lib/scanner/checks/response-headers.ts',
@@ -158,6 +159,7 @@ describe('the measured source set', () => {
       'src/lib/scanner/report/report-styles.ts',
       'src/lib/utils.ts',
       'src/lib/validation/entered-address.ts',
+      'src/lib/validation/retire-repository.ts',
       'src/lib/validation/scan-result.ts',
     ]);
   });
