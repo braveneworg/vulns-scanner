@@ -47,8 +47,9 @@ const librarySchema = z.object({
       uri: z.array(z.string()).default([]),
       filename: z.array(z.string()).default([]),
       func: z.array(z.string()).default([]),
+      filecontent: z.array(z.string()).default([]),
     })
-    .default({ uri: [], filename: [], func: [] }),
+    .default({ uri: [], filename: [], func: [], filecontent: [] }),
 });
 
 /** Parses the repository file into libraries, dropping those with no Advisories to match. */
@@ -62,6 +63,7 @@ export const retireRepositorySchema = z
           addressPatterns: extractors.uri,
           fileNamePatterns: extractors.filename,
           runtimeExpressions: extractors.func,
+          contentPatterns: extractors.filecontent,
         },
         advisories: vulnerabilities,
       }))

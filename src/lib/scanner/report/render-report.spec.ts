@@ -31,6 +31,7 @@ const buildResult = (overrides: Partial<ScanResult> = {}): ScanResult => ({
   advisorySource: 'Retire.js repository',
   advisoriesAsOf: '2026-11-11T21:21:53Z',
   advisoriesRecheckedAt: null,
+  unexaminedScriptCount: 0,
   detectedComponents: [],
   checksPerformed: ['Missing Referrer-Policy', 'No Content-Security-Policy'],
   ...overrides,
@@ -365,10 +366,24 @@ describe('renderReport', () => {
       expect(textOf(result)).toEqual(expect.stringMatching(/Detected Components.*jquery 3\.7\.1.*vue 3\.4\.0/));
     });
 
-    it('says when no component was identified, and what kind it cannot identify', () => {
+    it('says when no component was identified, and what it could not have identified', () => {
       expect(textOf(buildResult())).toEqual(
-        expect.stringMatching(/No third-party components were identified\..*bundled into the Target’s own script files/)
+        expect.stringMatching(/No third-party components were identified\..*in a form none of these recognise/)
       );
+    });
+
+    it('says how many script files could not be looked inside', () => {
+      expect(textOf(buildResult({ unexaminedScriptCount: 3 }))).toContain(
+        '3 script files were too large or too slow to look inside, so a library bundled there would be missed.'
+      );
+    });
+
+    it('uses the singular for one script file that could not be looked inside', () => {
+      expect(textOf(buildResult({ unexaminedScriptCount: 1 }))).toContain('1 script file was too large or too slow');
+    });
+
+    it('says nothing about script files when all were looked inside', () => {
+      expect(textOf(buildResult())).not.toContain('too large or too slow');
     });
 
     it('lists the Checks the scan ran', () => {

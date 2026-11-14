@@ -30,6 +30,8 @@ export const buildObservation = ({
   links: [],
   scriptAddresses: [],
   runtimeValues: [],
+  contentMatches: [],
+  unexaminedScripts: [],
   certificateProblem: null,
   httpsUnavailable: false,
   ...overrides,

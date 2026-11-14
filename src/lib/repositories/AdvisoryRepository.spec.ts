@@ -112,7 +112,7 @@ describe('loadAdvisorySet', () => {
         libraries: [
           {
             name: 'example',
-            signatures: { addressPatterns: [], fileNamePatterns: [], runtimeExpressions: [] },
+            signatures: { addressPatterns: [], fileNamePatterns: [], runtimeExpressions: [], contentPatterns: [] },
             advisories: [
               {
                 summary: 'No summary was published for this Advisory.',

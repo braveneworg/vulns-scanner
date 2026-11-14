@@ -50,7 +50,12 @@ describe('startScan', () => {
       libraries: [
         {
           name: 'jquery',
-          signatures: { addressPatterns: [], fileNamePatterns: [], runtimeExpressions: ['window.jQuery.fn.jquery'] },
+          signatures: {
+            addressPatterns: [],
+            fileNamePatterns: [],
+            runtimeExpressions: ['window.jQuery.fn.jquery'],
+            contentPatterns: ['jQuery v(§§version§§)'],
+          },
           advisories: [
             { summary: 'XSS', severity: 'High', identifiers: [], references: [], range: { below: '3.5.0' } },
           ],
@@ -90,7 +95,10 @@ describe('startScan', () => {
     it('has the browser ask each page for the library versions the Advisory data knows how to read', async () => {
       await startScan({ enteredAddress: 'example.com' });
 
-      expect(openBrowserSession).toHaveBeenCalledExactlyOnceWith({ runtimeExpressions: ['window.jQuery.fn.jquery'] });
+      expect(openBrowserSession).toHaveBeenCalledExactlyOnceWith({
+        runtimeExpressions: ['window.jQuery.fn.jquery'],
+        contentPatterns: [String.raw`jQuery v([0-9][0-9.a-z_\-]+)`],
+      });
     });
 
     it('matches components against the Advisory data and records its date in the result', async () => {

@@ -3,6 +3,13 @@ export interface ResponseHeader {
   value: string;
 }
 
+/** Recognisable text of a library found inside a script file, reported by the pattern that found it. */
+export interface ContentMatch {
+  pattern: string;
+  version: string;
+  scriptAddress: string;
+}
+
 export interface RuntimeValue {
   expression: string;
   value: string;
@@ -25,6 +32,10 @@ export interface Observation {
   scriptAddresses: string[];
   /** What the running page answered for the expressions the scan asked it to evaluate. Unanswered ones are absent. */
   runtimeValues: RuntimeValue[];
+  /** Libraries recognised inside the page's script files, for the patterns the scan asked the browser to look for. */
+  contentMatches: ContentMatch[];
+  /** Script files that were too large or took too long to look inside. */
+  unexaminedScripts: string[];
   /** Where the page's links point, as absolute addresses, in document order. */
   links: string[];
   /** Why the browser distrusted the certificate, or null when it was trusted. */

@@ -9,7 +9,7 @@ import { z } from 'zod';
 import { loadAdvisorySet } from '@/lib/repositories/AdvisoryRepository';
 import { createReportRepository } from '@/lib/repositories/ReportRepository';
 import { openBrowserSession } from '@/lib/scanner/browser/browser-session';
-import { runtimeExpressionsOf } from '@/lib/scanner/components/detect-components';
+import { contentPatternsOf, runtimeExpressionsOf } from '@/lib/scanner/components/detect-components';
 import { renderReport } from '@/lib/scanner/report/render-report';
 import type { Outcome } from '@/lib/scanner/types/Outcome';
 import { beginScan, endScan, type ScanHandle } from '@/lib/services/ActiveScanService';
@@ -39,7 +39,10 @@ const startScanSchema = z.object({ enteredAddress: z.string() });
 const scanAndSave = async (entry: EntryAddresses, { signal, reportProgress }: ScanHandle): Promise<StartedScan> => {
   // Read first: a scan that cannot match components should fail before a browser is started.
   const advisories = await loadAdvisorySet();
-  const session = await openBrowserSession({ runtimeExpressions: runtimeExpressionsOf(advisories.libraries) });
+  const session = await openBrowserSession({
+    runtimeExpressions: runtimeExpressionsOf(advisories.libraries),
+    contentPatterns: contentPatternsOf(advisories.libraries),
+  });
   // Closing the browser abandons the page being loaded, so a cancelled scan stops at once
   // instead of waiting out a navigation timeout.
   const stopBrowser = (): void => void session.close();

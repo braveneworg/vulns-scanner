@@ -188,14 +188,25 @@ const describeRobots = ({ robotsFile, pagesAskedToAvoid }: ScanResult): string =
   return sentence === undefined ? '' : `<p>${sentence}</p>`;
 };
 
-const BUNDLED_LIMIT =
-  'Components are identified from the address a script is loaded from and from what the running page reports about itself. Libraries bundled into the Target’s own script files are not identified.';
+const DETECTION_LIMIT =
+  'Components are identified from the address a script is loaded from, from what the running page reports about itself, and from recognisable text inside script files. A library bundled in a form none of these recognise is not identified.';
+
+const describeUnexaminedScripts = (count: number): string => {
+  if (count === 0) {
+    return '';
+  }
+
+  const files = count === 1 ? '1 script file was' : `${count} script files were`;
+
+  return `<p>${files} too large or too slow to look inside, so a library bundled there would be missed.</p>`;
+};
 
 const renderComponentCoverage = ({
   advisorySource,
   advisoriesAsOf,
   advisoriesRecheckedAt,
   detectedComponents,
+  unexaminedScriptCount,
 }: ScanResult): string => {
   if (advisorySource === null || advisoriesAsOf === null) {
     return '<p>No Advisory data was used, so components were not checked for known vulnerabilities.</p>';
@@ -215,7 +226,8 @@ const renderComponentCoverage = ({
 
   return `<h3>Detected Components</h3>
   ${components}
-  <p>${BUNDLED_LIMIT}</p>
+  <p>${DETECTION_LIMIT}</p>
+  ${describeUnexaminedScripts(unexaminedScriptCount)}
   <p>Advisories came from the ${escapeHtml(advisorySource)}, current as of ${escapeHtml(advisoriesAsOf.slice(0, 10))}.</p>
   ${recheckNote}`;
 };

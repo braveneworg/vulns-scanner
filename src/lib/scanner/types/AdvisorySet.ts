@@ -22,6 +22,8 @@ export interface LibrarySignatures {
   addressPatterns: string[];
   fileNamePatterns: string[];
   runtimeExpressions: string[];
+  /** Patterns for recognisable text inside a library's code, for when it is bundled into another file. */
+  contentPatterns: string[];
 }
 
 export interface Library {
