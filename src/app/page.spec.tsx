@@ -2,77 +2,58 @@ import { render, screen } from '@testing-library/react';
 
 import Home from './page';
 
+const { list } = vi.hoisted(() => ({ list: vi.fn() }));
+
+vi.mock('@/lib/repositories/ReportRepository', () => ({ createReportRepository: () => ({ list }) }));
+vi.mock('@/lib/actions/start-scan', () => ({ startScan: vi.fn() }));
+vi.mock('@/hooks/queries/useCurrentScanQuery', () => ({ useCurrentScanQuery: () => ({ data: null }) }));
+vi.mock('@/hooks/queries/useCancelScanMutation', () => ({
+  useCancelScanMutation: () => ({ mutate: vi.fn(), isPending: false }),
+}));
+
 describe('Home', () => {
-  it('renders the getting-started heading', () => {
-    render(<Home />);
-
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('To get started, edit the');
+  beforeEach(() => {
+    list.mockResolvedValue([
+      {
+        id: '20261114T100000123Z-www.example.com',
+        enteredAddress: 'example.com',
+        target: 'https://www.example.com',
+        outcome: 'Complete',
+        startedAt: '2026-11-14T10:00:00.123Z',
+        findingCount: 3,
+      },
+    ]);
   });
 
-  it('names the file the reader should edit', () => {
-    render(<Home />);
+  it('names the tool', async () => {
+    render(await Home());
 
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('page.tsx');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Site vulnerability scanner');
   });
 
-  it('renders the Next.js logo with accessible alt text', () => {
-    render(<Home />);
+  it('says that scans are passive', async () => {
+    render(await Home());
 
-    expect(screen.getByAltText('Next.js logo')).toBeInTheDocument();
+    expect(screen.getByText(/only requests what an ordinary visitor’s browser would/)).toBeInTheDocument();
   });
 
-  it('renders the Vercel logomark with accessible alt text', () => {
-    render(<Home />);
+  it('offers the scan form', async () => {
+    render(await Home());
 
-    expect(screen.getByAltText('Vercel logomark')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Scan' })).toBeInTheDocument();
   });
 
-  it('links to the Vercel templates gallery', () => {
-    render(<Home />);
+  it('lists past Reports', async () => {
+    render(await Home());
 
-    expect(screen.getByRole('link', { name: 'Templates' })).toHaveAttribute(
-      'href',
-      expect.stringContaining('vercel.com/templates')
-    );
+    expect(screen.getByRole('link', { name: /https:\/\/www\.example\.com/ })).toBeInTheDocument();
   });
 
-  it('links to the Next.js learning centre', () => {
-    render(<Home />);
+  it('still offers the scan form when past Reports cannot be read', async () => {
+    list.mockRejectedValue(new Error('EACCES'));
 
-    expect(screen.getByRole('link', { name: 'Learning' })).toHaveAttribute(
-      'href',
-      expect.stringContaining('nextjs.org/learn')
-    );
-  });
+    render(await Home());
 
-  it('links to the Next.js documentation', () => {
-    render(<Home />);
-
-    expect(screen.getByRole('link', { name: 'Documentation' })).toHaveAttribute(
-      'href',
-      expect.stringContaining('nextjs.org/docs')
-    );
-  });
-
-  describe('external call-to-action links', () => {
-    it('opens the deploy link in a new tab', () => {
-      render(<Home />);
-
-      expect(screen.getByRole('link', { name: /Deploy Now/ })).toHaveAttribute('target', '_blank');
-    });
-
-    // `noopener` denies the opened page access to `window.opener`; without it a
-    // target="_blank" link is a reverse-tabnabbing vector.
-    it('protects the deploy link against reverse tabnabbing', () => {
-      render(<Home />);
-
-      expect(screen.getByRole('link', { name: /Deploy Now/ })).toHaveAttribute('rel', 'noopener noreferrer');
-    });
-
-    it('protects the documentation link against reverse tabnabbing', () => {
-      render(<Home />);
-
-      expect(screen.getByRole('link', { name: 'Documentation' })).toHaveAttribute('rel', 'noopener noreferrer');
-    });
+    expect(screen.getByRole('alert')).toHaveTextContent('Past Reports could not be read.');
   });
 });
