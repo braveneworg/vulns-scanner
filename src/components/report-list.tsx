@@ -1,5 +1,6 @@
 import { FileSearchIcon } from 'lucide-react';
 
+import { RecheckButton } from '@/components/recheck-button';
 import { Badge } from '@/components/ui/badge';
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty';
 import type { ReportSummary } from '@/lib/repositories/ReportRepository';
@@ -59,8 +60,10 @@ export const ReportList = ({ reports }: ReportListProps) => {
               {formatScanTime(startedAt)}
             </time>
           </div>
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
             <ReportResult outcome={outcome} findingCount={findingCount} />
+            {/* An Unreachable scan detected nothing, so there is nothing to look up again. */}
+            {outcome !== 'Unreachable' && <RecheckButton reportId={id} reportName={target ?? enteredAddress} />}
           </div>
         </li>
       ))}

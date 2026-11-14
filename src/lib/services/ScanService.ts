@@ -5,13 +5,12 @@ import { componentFindings, detectComponents } from '@/lib/scanner/components/de
 import { crawlableLinks } from '@/lib/scanner/crawl/page-links';
 import { isCrawlAllowed, parseRobotsRules, type RobotsRules } from '@/lib/scanner/crawl/robots-rules';
 import { detectBlock } from '@/lib/scanner/detect-block';
+import { mostSeriousFirst } from '@/lib/scanner/most-serious-first';
 import type { AdvisorySet, Library } from '@/lib/scanner/types/AdvisorySet';
-import type { Finding } from '@/lib/scanner/types/Finding';
 import type { Observation } from '@/lib/scanner/types/Observation';
 import type { Outcome } from '@/lib/scanner/types/Outcome';
 import type { PageLoad, PageLoader, RobotsFile, ScanBrowser } from '@/lib/scanner/types/PageLoader';
 import type { ScanResult } from '@/lib/scanner/types/ScanResult';
-import { SEVERITIES } from '@/lib/scanner/types/Severity';
 import type { EntryAddresses } from '@/lib/validation/entered-address';
 
 /** The most Scanned Pages in one scan. */
@@ -210,10 +209,6 @@ const startCrawlContext = (
   };
 };
 
-/** Stable, so Findings of one Severity keep the order they were made in: components, then Checks in catalogue order. */
-const mostSeriousFirst = (findings: Finding[]): Finding[] =>
-  findings.toSorted((first, second) => SEVERITIES.indexOf(first.severity) - SEVERITIES.indexOf(second.severity));
-
 type ResolvedOptions = Required<Omit<RunScanOptions, 'signal' | 'advisories'>> &
   Pick<RunScanOptions, 'signal'> &
   AdvisoryFacts;
@@ -294,6 +289,7 @@ export const runScan = async (options: RunScanOptions): Promise<ScanResult> => {
     robotsFile: 'not-read',
     advisorySource: scan.advisorySource,
     advisoriesAsOf: scan.advisoriesAsOf,
+    advisoriesRecheckedAt: null,
     detectedComponents: [],
   };
   const load = await loadEntryPage(entry, browser.loadPage);

@@ -25,6 +25,10 @@ export interface ReportSummary {
 export interface ReportRepository {
   /** Writes the Report and, beside it, the structured result. Returns the Report's id. */
   save: (result: ScanResult, reportHtml: string) => Promise<string>;
+  /** Overwrites a saved Report and its result, for a re-check against newer Advisory data. */
+  replace: (id: string, result: ScanResult, reportHtml: string) => Promise<void>;
+  /** The structured result saved with a Report, or null when the id is malformed, missing or no longer valid. */
+  readResult: (id: string) => Promise<ScanResult | null>;
   /** The saved Report, or null when the id is malformed or nothing is saved under it. */
   readHtml: (id: string) => Promise<string | null>;
   /** Every saved Report, newest first. Files that are not valid results are skipped. */
@@ -61,17 +65,31 @@ const parseJson = (text: string): unknown => {
   }
 };
 
-const summarise = async (directory: string, id: string): Promise<ReportSummary | null> => {
+const readResultFile = async (directory: string, id: string): Promise<ScanResult | null> => {
   const text = await readOrNull(path.join(directory, `${id}${RESULT_EXTENSION}`));
   const parsed = scanResultSchema.safeParse(parseJson(text ?? ''));
 
-  if (!parsed.success) {
+  return parsed.success ? parsed.data : null;
+};
+
+const summarise = async (directory: string, id: string): Promise<ReportSummary | null> => {
+  const result = await readResultFile(directory, id);
+
+  if (result === null) {
     return null;
   }
 
-  const { enteredAddress, target, outcome, startedAt, findings } = parsed.data;
+  const { enteredAddress, target, outcome, startedAt, findings } = result;
 
   return { id, enteredAddress, target, outcome, startedAt, findingCount: findings.length };
+};
+
+const writeReport = async (directory: string, id: string, result: ScanResult, reportHtml: string): Promise<void> => {
+  await mkdir(directory, { recursive: true });
+  await Promise.all([
+    writeFile(path.join(directory, `${id}.html`), reportHtml, 'utf8'),
+    writeFile(path.join(directory, `${id}${RESULT_EXTENSION}`), JSON.stringify(result, null, 2), 'utf8'),
+  ]);
 };
 
 const listIds = async (directory: string): Promise<string[]> => {
@@ -92,14 +110,20 @@ export const createReportRepository = (directory: string = REPORTS_DIRECTORY): R
   save: async (result, reportHtml) => {
     const id = toReportId(result);
 
-    await mkdir(directory, { recursive: true });
-    await Promise.all([
-      writeFile(path.join(directory, `${id}.html`), reportHtml, 'utf8'),
-      writeFile(path.join(directory, `${id}${RESULT_EXTENSION}`), JSON.stringify(result, null, 2), 'utf8'),
-    ]);
+    await writeReport(directory, id, result, reportHtml);
 
     return id;
   },
+
+  replace: async (id, result, reportHtml) => {
+    if (!reportIdSchema.safeParse(id).success) {
+      throw new Error('Not a Report id.');
+    }
+
+    await writeReport(directory, id, result, reportHtml);
+  },
+
+  readResult: async (id) => (reportIdSchema.safeParse(id).success ? readResultFile(directory, id) : null),
 
   // The id is validated before it is joined to a path: it is the only part of
   // a file name that arrives from a request.
