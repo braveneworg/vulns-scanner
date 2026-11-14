@@ -1,0 +1,292 @@
+import { revalidatePath } from 'next/cache';
+
+import { loadAdvisorySet } from '@/lib/repositories/AdvisoryRepository';
+import { openBrowserSession } from '@/lib/scanner/browser/browser-session';
+import { buildObservation, headersWith } from '@/lib/scanner/checks/observation-fixture';
+import type { PageLoad } from '@/lib/scanner/types/PageLoader';
+import { cancelActiveScan, getActiveScan } from '@/lib/services/ActiveScanService';
+
+import { startScan } from './start-scan';
+
+const { save } = vi.hoisted(() => ({ save: vi.fn() }));
+
+vi.mock('server-only', () => ({}));
+vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
+vi.mock('@/lib/scanner/browser/browser-session', () => ({ openBrowserSession: vi.fn() }));
+vi.mock('@/lib/repositories/AdvisoryRepository', () => ({ loadAdvisorySet: vi.fn() }));
+vi.mock('@/lib/repositories/ReportRepository', () => ({ createReportRepository: () => ({ save }) }));
+
+const REPORT_ID = '20261114T100000123Z-example.com';
+const closeBrowser = vi.fn();
+
+const loadPage = vi.fn();
+
+const browserAnswering = (load: PageLoad | Promise<PageLoad>): void => {
+  loadPage.mockReturnValue(Promise.resolve(load));
+  vi.mocked(openBrowserSession).mockResolvedValue({
+    loadPage,
+    readRobotsFile: () => Promise.resolve({ status: 'missing' }),
+    close: closeBrowser,
+  });
+};
+
+/** Resolves once the scan is under way: its browser is open and a page is being loaded. */
+const scanIsLoadingAPage = (): Promise<void> =>
+  vi.waitFor(() => {
+    expect(loadPage).toHaveBeenCalled();
+  });
+
+const page = (): PageLoad => ({
+  kind: 'loaded',
+  observation: buildObservation({ headers: headersWith({}, 'Referrer-Policy') }),
+});
+
+describe('startScan', () => {
+  beforeEach(() => {
+    save.mockResolvedValue(REPORT_ID);
+    vi.mocked(loadAdvisorySet).mockResolvedValue({
+      sourceName: 'Retire.js repository',
+      asOf: '2026-11-11T21:21:53Z',
+      libraries: [
+        {
+          name: 'jquery',
+          signatures: { addressPatterns: [], fileNamePatterns: [], runtimeExpressions: ['window.jQuery.fn.jquery'] },
+          advisories: [
+            { summary: 'XSS', severity: 'High', identifiers: [], references: [], range: { below: '3.5.0' } },
+          ],
+        },
+      ],
+    });
+    closeBrowser.mockResolvedValue(undefined);
+    browserAnswering(page());
+  });
+
+  describe('with a valid Entered Address', () => {
+    it('returns the saved Report’s id, the Outcome and the number of Findings', async () => {
+      await expect(startScan({ enteredAddress: 'example.com' })).resolves.toEqual({
+        success: true,
+        data: { reportId: REPORT_ID, outcome: 'Complete', findingCount: 1 },
+      });
+    });
+
+    it('saves the scan result with its rendered Report', async () => {
+      await startScan({ enteredAddress: 'example.com' });
+
+      expect(save).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ enteredAddress: 'example.com', target: 'https://example.com' }),
+        expect.stringMatching(/^<!doctype html>/)
+      );
+    });
+
+    it('saves a Report for an Unreachable scan too', async () => {
+      browserAnswering({ kind: 'unreachable', reason: 'There is no site at that name.' });
+
+      await expect(startScan({ enteredAddress: 'example.com' })).resolves.toMatchObject({
+        success: true,
+        data: { outcome: 'Unreachable', findingCount: 0 },
+      });
+    });
+
+    it('has the browser ask each page for the library versions the Advisory data knows how to read', async () => {
+      await startScan({ enteredAddress: 'example.com' });
+
+      expect(openBrowserSession).toHaveBeenCalledExactlyOnceWith({ runtimeExpressions: ['window.jQuery.fn.jquery'] });
+    });
+
+    it('matches components against the Advisory data and records its date in the result', async () => {
+      browserAnswering({
+        kind: 'loaded',
+        observation: buildObservation({ runtimeValues: [{ expression: 'window.jQuery.fn.jquery', value: '3.4.1' }] }),
+      });
+
+      await startScan({ enteredAddress: 'example.com' });
+
+      expect(save).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          advisoriesAsOf: '2026-11-11T21:21:53Z',
+          findings: [expect.objectContaining({ kind: 'component', component: 'jquery', version: '3.4.1' })],
+        }),
+        expect.any(String)
+      );
+    });
+
+    it('closes the browser when the scan is over', async () => {
+      await startScan({ enteredAddress: 'example.com' });
+
+      expect(closeBrowser).toHaveBeenCalledOnce();
+    });
+
+    it('refreshes the list of past Reports', async () => {
+      await startScan({ enteredAddress: 'example.com' });
+
+      expect(revalidatePath).toHaveBeenCalledExactlyOnceWith('/');
+    });
+  });
+
+  describe('with an invalid Entered Address', () => {
+    it.each([{ enteredAddress: 'file:///etc/passwd' }, { enteredAddress: 42 }, null, 'example.com'])(
+      'refuses %j',
+      async (input) => {
+        await expect(startScan(input)).resolves.toMatchObject({ success: false });
+      }
+    );
+
+    it('gives the reason', async () => {
+      await expect(startScan({ enteredAddress: 'ftp://example.com' })).resolves.toEqual({
+        success: false,
+        error: 'Only http and https addresses can be scanned.',
+      });
+    });
+
+    it('never starts a browser', async () => {
+      await startScan({ enteredAddress: 'file:///etc/passwd' });
+
+      expect(openBrowserSession).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('one scan at a time', () => {
+    it('refuses a second scan while one is running', async () => {
+      const { promise, resolve } = Promise.withResolvers<PageLoad>();
+
+      browserAnswering(promise);
+      const first = startScan({ enteredAddress: 'example.com' });
+
+      await expect(startScan({ enteredAddress: 'example.org' })).resolves.toEqual({
+        success: false,
+        error: 'A scan is already running. Wait for it to finish.',
+      });
+
+      resolve(page());
+      await first;
+    });
+
+    it('accepts a new scan once the previous one has finished', async () => {
+      await startScan({ enteredAddress: 'example.com' });
+
+      await expect(startScan({ enteredAddress: 'example.org' })).resolves.toMatchObject({ success: true });
+    });
+
+    it('accepts a new scan after one that failed', async () => {
+      vi.mocked(openBrowserSession).mockRejectedValueOnce(new Error('boom'));
+      await startScan({ enteredAddress: 'example.com' });
+
+      await expect(startScan({ enteredAddress: 'example.org' })).resolves.toMatchObject({ success: true });
+    });
+  });
+
+  describe('while a scan runs', () => {
+    it('is the active scan, so its progress can be shown', async () => {
+      const { promise, resolve } = Promise.withResolvers<PageLoad>();
+
+      browserAnswering(promise);
+      const running = startScan({ enteredAddress: ' example.com ' });
+
+      await vi.waitFor(() => {
+        expect(getActiveScan()).toMatchObject({ enteredAddress: 'example.com' });
+      });
+
+      resolve(page());
+      await running;
+    });
+
+    it('is no longer the active scan once it finishes', async () => {
+      await startScan({ enteredAddress: 'example.com' });
+
+      expect(getActiveScan()).toBeNull();
+    });
+  });
+
+  describe('when the scan is cancelled', () => {
+    const cancelMidScan = async () => {
+      const { promise, resolve } = Promise.withResolvers<PageLoad>();
+
+      browserAnswering(promise);
+      const running = startScan({ enteredAddress: 'example.com' });
+
+      await scanIsLoadingAPage();
+      cancelActiveScan();
+      resolve(page());
+
+      return running;
+    };
+
+    it('says so, as a cancellation rather than a failure', async () => {
+      await expect(cancelMidScan()).resolves.toEqual({
+        success: false,
+        cancelled: true,
+        error: 'The scan was cancelled.',
+      });
+    });
+
+    it('saves no Report', async () => {
+      await cancelMidScan();
+
+      expect(save).not.toHaveBeenCalled();
+    });
+
+    it('closes the browser at once, so the page being loaded is abandoned', async () => {
+      const { promise, resolve } = Promise.withResolvers<PageLoad>();
+
+      browserAnswering(promise);
+      const running = startScan({ enteredAddress: 'example.com' });
+
+      await scanIsLoadingAPage();
+      cancelActiveScan();
+      const closedBeforeThePageAnswered = closeBrowser.mock.calls.length;
+
+      resolve(page());
+      await running;
+
+      expect(closedBeforeThePageAnswered).toBe(1);
+    });
+
+    it('lets a new scan start afterwards', async () => {
+      await cancelMidScan();
+      browserAnswering(page());
+
+      await expect(startScan({ enteredAddress: 'example.org' })).resolves.toMatchObject({ success: true });
+    });
+  });
+
+  describe('when the scan cannot be run', () => {
+    it('explains how to install the browser when it is missing', async () => {
+      vi.mocked(openBrowserSession).mockRejectedValue(
+        new Error("browserType.launch: Executable doesn't exist at /Users/someone/Library/Caches/ms-playwright/…")
+      );
+
+      await expect(startScan({ enteredAddress: 'example.com' })).resolves.toEqual({
+        success: false,
+        error:
+          'The headless browser is not installed. Run "pnpm exec playwright-core install chromium-headless-shell" and try again.',
+      });
+    });
+
+    it('fails plainly, before starting a browser, when the Advisory data cannot be read', async () => {
+      vi.mocked(loadAdvisorySet).mockRejectedValue(new Error('The Retire.js advisory data could not be read.'));
+
+      await expect(startScan({ enteredAddress: 'example.com' })).resolves.toEqual({
+        success: false,
+        error: 'The scan could not be completed. Try again.',
+      });
+      expect(openBrowserSession).not.toHaveBeenCalled();
+    });
+
+    it('returns a plain error without the internal message', async () => {
+      save.mockRejectedValue(new Error('EACCES: permission denied, open /Users/someone/reports/x.html'));
+
+      await expect(startScan({ enteredAddress: 'example.com' })).resolves.toEqual({
+        success: false,
+        error: 'The scan could not be completed. Try again.',
+      });
+    });
+
+    it('still closes the browser', async () => {
+      save.mockRejectedValue(new Error('disk full'));
+
+      await startScan({ enteredAddress: 'example.com' });
+
+      expect(closeBrowser).toHaveBeenCalledOnce();
+    });
+  });
+});

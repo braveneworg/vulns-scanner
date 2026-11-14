@@ -1,0 +1,158 @@
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import * as path from 'node:path';
+
+import type { ScanResult } from '@/lib/scanner/types/ScanResult';
+
+import { createReportRepository, type ReportRepository } from './ReportRepository';
+
+vi.mock('server-only', () => ({}));
+
+const buildResult = (overrides: Partial<ScanResult> = {}): ScanResult => ({
+  enteredAddress: 'example.com',
+  target: 'https://www.example.com',
+  outcome: 'Complete',
+  outcomeDetail: null,
+  startedAt: '2026-11-14T10:00:00.123Z',
+  finishedAt: '2026-11-14T10:00:05.000Z',
+  scannedPages: [{ address: 'https://www.example.com/' }],
+  findings: [
+    {
+      kind: 'weakness',
+      checkId: 'missing-referrer-policy',
+      area: 'Headers',
+      title: 'Missing Referrer-Policy',
+      severity: 'Low',
+      confidence: 'Confirmed',
+      explanation: 'The page sets no Referrer-Policy.',
+      remediation: 'Send a Referrer-Policy header.',
+      sightings: [{ pageAddress: 'https://www.example.com/', evidence: [] }],
+    },
+  ],
+  pageBudget: 25,
+  pagesAskedToAvoid: 0,
+  robotsFile: 'missing',
+  advisorySource: 'Retire.js repository',
+  advisoriesAsOf: '2026-11-11T21:21:53Z',
+  detectedComponents: [{ name: 'jquery', version: '3.7.1', sightings: [] }],
+  checksPerformed: ['Missing Referrer-Policy'],
+  ...overrides,
+});
+
+describe('ReportRepository', () => {
+  let directory: string;
+  let repository: ReportRepository;
+
+  beforeEach(async () => {
+    directory = await mkdtemp(path.join(tmpdir(), 'reports-'));
+    repository = createReportRepository(path.join(directory, 'reports'));
+  });
+
+  afterEach(async () => {
+    await rm(directory, { recursive: true, force: true });
+  });
+
+  describe('save', () => {
+    it('names the Report after when the scan started and the Target’s host', async () => {
+      await expect(repository.save(buildResult(), '<!doctype html>')).resolves.toBe(
+        '20261114T100000123Z-www.example.com'
+      );
+    });
+
+    it('names an Unreachable scan after the Entered Address, made safe for a file name', async () => {
+      const result = buildResult({ target: null, enteredAddress: 'Exa mple.com/../../etc/passwd?x=<y>' });
+
+      await expect(repository.save(result, '<!doctype html>')).resolves.toBe(
+        '20261114T100000123Z-exa-mple.com-..-..-etc-passwd-x--y-'
+      );
+    });
+
+    it('creates the reports folder and writes the Report with the structured result beside it', async () => {
+      await repository.save(buildResult(), '<!doctype html>');
+
+      await expect(readdir(path.join(directory, 'reports'))).resolves.toEqual([
+        '20261114T100000123Z-www.example.com.html',
+        '20261114T100000123Z-www.example.com.json',
+      ]);
+    });
+
+    it('saves the structured result so the Report can be regenerated', async () => {
+      const id = await repository.save(buildResult(), '<!doctype html>');
+      const saved: unknown = JSON.parse(await readFile(path.join(directory, 'reports', `${id}.json`), 'utf8'));
+
+      expect(saved).toEqual(buildResult());
+    });
+  });
+
+  describe('readHtml', () => {
+    it('returns a saved Report', async () => {
+      const id = await repository.save(buildResult(), '<!doctype html><p>hello</p>');
+
+      await expect(repository.readHtml(id)).resolves.toBe('<!doctype html><p>hello</p>');
+    });
+
+    it('returns null for a Report that does not exist', async () => {
+      await expect(repository.readHtml('20200101T000000000Z-nothing.example')).resolves.toBeNull();
+    });
+
+    it.each(['../secret', '..', 'a/b', '20261114T100000123Z-www.example.com.html', '', '20261114T100000123Z-%2e%2e'])(
+      'returns null for the malformed id %j without touching the file system',
+      async (id) => {
+        await writeFile(path.join(directory, 'secret.html'), 'private');
+
+        await expect(repository.readHtml(id)).resolves.toBeNull();
+      }
+    );
+  });
+
+  describe('list', () => {
+    it('returns nothing when the reports folder does not exist yet', async () => {
+      await expect(repository.list()).resolves.toEqual([]);
+    });
+
+    it('summarises each saved Report', async () => {
+      const id = await repository.save(buildResult(), '<!doctype html>');
+
+      await expect(repository.list()).resolves.toEqual([
+        {
+          id,
+          enteredAddress: 'example.com',
+          target: 'https://www.example.com',
+          outcome: 'Complete',
+          startedAt: '2026-11-14T10:00:00.123Z',
+          findingCount: 1,
+        },
+      ]);
+    });
+
+    it('lists the newest Report first', async () => {
+      const older = await repository.save(buildResult({ startedAt: '2026-11-13T09:00:00.000Z' }), '<!doctype html>');
+      const newer = await repository.save(buildResult({ startedAt: '2026-11-14T09:00:00.000Z' }), '<!doctype html>');
+
+      await expect(repository.list()).resolves.toMatchObject([{ id: newer }, { id: older }]);
+    });
+
+    it('skips a result file that is not valid JSON', async () => {
+      const id = await repository.save(buildResult(), '<!doctype html>');
+
+      await writeFile(path.join(directory, 'reports', '20261115T000000000Z-broken.json'), '{ nope');
+
+      await expect(repository.list()).resolves.toMatchObject([{ id }]);
+    });
+
+    it('skips a result file that is not a scan result', async () => {
+      const id = await repository.save(buildResult(), '<!doctype html>');
+
+      await writeFile(path.join(directory, 'reports', '20261115T000000000Z-odd.json'), '{"outcome":"Splendid"}');
+
+      await expect(repository.list()).resolves.toMatchObject([{ id }]);
+    });
+
+    it('ignores files that are not saved results', async () => {
+      await repository.save(buildResult(), '<!doctype html>');
+      await writeFile(path.join(directory, 'reports', 'notes.json'), '{}');
+
+      await expect(repository.list()).resolves.toHaveLength(1);
+    });
+  });
+});

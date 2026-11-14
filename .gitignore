@@ -61,3 +61,6 @@ next-env.d.ts
 .agents/
 
 package-lock.json
+
+# saved scan Reports and their structured results — local output, never committed
+/reports/

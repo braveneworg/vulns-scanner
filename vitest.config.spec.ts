@@ -141,9 +141,13 @@ describe('the measured source set', () => {
   // discovered in CI.
   it('is exactly the first-party modules with specs', () => {
     expect(measuredFiles(resolveExclude())).toEqual([
+      'src/app/api/reports/[id]/route.ts',
+      'src/app/api/scans/current/route.ts',
       'src/app/page.tsx',
       'src/hooks/use-mobile.ts',
+      'src/lib/actions/start-scan.ts',
       'src/lib/repositories/AdvisoryRepository.ts',
+      'src/lib/repositories/ReportRepository.ts',
       'src/lib/scanner/browser/browser-session.ts',
       'src/lib/scanner/browser/load-failure.ts',
       'src/lib/scanner/checks/header-checks.ts',
@@ -159,6 +163,8 @@ describe('the measured source set', () => {
       'src/lib/scanner/report/format-scan-time.ts',
       'src/lib/scanner/report/render-report.ts',
       'src/lib/scanner/report/report-styles.ts',
+      'src/lib/services/ActiveScanService.ts',
+      'src/lib/services/ScanService.ts',
       'src/lib/utils.ts',
       'src/lib/validation/entered-address.ts',
       'src/lib/validation/retire-repository.ts',
