@@ -41,6 +41,23 @@ enabled.
 - The public NVD API allows 5 requests per rolling 30 seconds without a key and
   50 with one, so lookups are cached per component version and a scan must not
   depend on a key being present.
+- Verified against NVD's developer pages and the live API on 2026-11-14:
+  - A key is sent in a request header named `apiKey`, never in the address.
+    NVD recommends sleeping six seconds between requests even with a key.
+  - `https://services.nvd.nist.gov/rest/json/cves/2.0?cpeName=<CPE 2.3 name
+with a version>&isVulnerable` returns the entries whose configurations
+    mark that version vulnerable. `Apache/2.4.41` returned 102, so a server
+    Finding must cope with a long list.
+  - Severity is at `metrics.cvssMetricV31[].cvssData.baseSeverity`; for old
+    entries with only version 2 it is at `metrics.cvssMetricV2[].baseSeverity`.
+    An entry in CISA's Known Exploited Vulnerabilities catalogue carries
+    `cisaExploitAdd`, which is what "actively exploited first" should use.
+  - nginx is filed under vendor `f5` (`cpe:2.3:a:f5:nginx:<version>`).
+  - One of three test requests was answered 503. A failed lookup must end as
+    a line in the Coverage Statement, never as a failed scan.
+  - NVD asks any service using the API to show: "This product uses data from
+    the NVD API but is not endorsed or certified by the NVD."
 - The completeness of NVD's product-to-vulnerability mapping for recent entries
-  was not verified when this was written. Check it before relying on NVD alone;
-  if recent entries are unmapped, the Coverage Statement must say so.
+  is still not verified. An entry NVD has not yet analysed has no configuration
+  data, so a `cpeName` search cannot return it; the Coverage Statement must say
+  so.
