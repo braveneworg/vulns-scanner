@@ -61,6 +61,7 @@ export const scanResultSchema: z.ZodType<ScanResult> = z.object({
   robotsFile: z.enum(['found', 'missing', 'unavailable', 'not-read']),
   advisorySource: z.string().nullable(),
   advisoriesAsOf: z.string().nullable(),
+  advisoriesRecheckedAt: z.string().nullable(),
   detectedComponents: z.array(z.object({ name: z.string(), version: z.string(), sightings: sightingsSchema })),
   checksPerformed: z.array(z.string()),
 });

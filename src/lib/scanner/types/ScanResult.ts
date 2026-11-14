@@ -41,6 +41,8 @@ export interface ScanResult {
   advisorySource: string | null;
   /** ISO 8601 date that data was current as of. Every Report states it (ADR 0004). */
   advisoriesAsOf: string | null;
+  /** When the saved result was last matched against newer Advisory data, or null if never. */
+  advisoriesRecheckedAt: string | null;
   /** Every component the scan identified, whether or not an Advisory matches it. */
   detectedComponents: ComponentVersion[];
   /** Titles of the Checks this scan ran, for the Coverage Statement. */

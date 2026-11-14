@@ -6,6 +6,7 @@ const { list } = vi.hoisted(() => ({ list: vi.fn() }));
 
 vi.mock('@/lib/repositories/ReportRepository', () => ({ createReportRepository: () => ({ list }) }));
 vi.mock('@/lib/actions/start-scan', () => ({ startScan: vi.fn() }));
+vi.mock('@/lib/actions/recheck-report', () => ({ recheckReport: vi.fn() }));
 vi.mock('@/hooks/queries/useCurrentScanQuery', () => ({ useCurrentScanQuery: () => ({ data: null }) }));
 vi.mock('@/hooks/queries/useCancelScanMutation', () => ({
   useCancelScanMutation: () => ({ mutate: vi.fn(), isPending: false }),

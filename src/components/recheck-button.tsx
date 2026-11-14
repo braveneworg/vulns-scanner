@@ -1,0 +1,71 @@
+'use client';
+
+import { useState, useTransition } from 'react';
+
+import { RefreshCwIcon } from 'lucide-react';
+
+import { Button } from '@/components/ui/button';
+import { recheckReport } from '@/lib/actions/recheck-report';
+
+const REQUEST_FAILED = 'The Report could not be re-checked. Try again.';
+
+interface RecheckButtonProps {
+  reportId: string;
+  /** What the Report is listed as, so the button can say which Report it acts on. */
+  reportName: string;
+}
+
+type RecheckOutcome = { kind: 'done'; advisoriesAsOf: string } | { kind: 'failed'; error: string } | null;
+
+/**
+ * Matches one saved Report against the current Advisory data. The Target is
+ * not visited again; the list refreshes itself when the Report has changed.
+ */
+export const RecheckButton = ({ reportId, reportName }: RecheckButtonProps) => {
+  const [isRechecking, startTransition] = useTransition();
+  const [outcome, setOutcome] = useState<RecheckOutcome>(null);
+
+  const recheck = (): void => {
+    setOutcome(null);
+
+    startTransition(async () => {
+      try {
+        const result = await recheckReport({ reportId });
+
+        setOutcome(
+          result.success
+            ? { kind: 'done', advisoriesAsOf: result.data.advisoriesAsOf }
+            : { kind: 'failed', error: result.error }
+        );
+      } catch {
+        setOutcome({ kind: 'failed', error: REQUEST_FAILED });
+      }
+    });
+  };
+
+  return (
+    <div className="flex flex-col items-start gap-1 sm:items-end">
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        disabled={isRechecking}
+        aria-label={`Re-check Advisories for ${reportName}`}
+        onClick={recheck}
+      >
+        <RefreshCwIcon aria-hidden="true" />
+        {isRechecking ? 'Re-checking…' : 'Re-check'}
+      </Button>
+      {outcome?.kind === 'done' && (
+        <output className="text-muted-foreground text-xs">
+          Re-checked against Advisories as of {outcome.advisoriesAsOf.slice(0, 10)}.
+        </output>
+      )}
+      {outcome?.kind === 'failed' && (
+        <p role="alert" className="text-destructive text-xs">
+          {outcome.error}
+        </p>
+      )}
+    </div>
+  );
+};

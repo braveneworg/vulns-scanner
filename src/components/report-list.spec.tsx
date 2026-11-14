@@ -4,6 +4,8 @@ import type { ReportSummary } from '@/lib/repositories/ReportRepository';
 
 import { ReportList } from './report-list';
 
+vi.mock('@/lib/actions/recheck-report', () => ({ recheckReport: vi.fn() }));
+
 const buildSummary = (overrides: Partial<ReportSummary> = {}): ReportSummary => ({
   id: '20261114T100000123Z-www.example.com',
   enteredAddress: 'example.com',
@@ -69,6 +71,18 @@ describe('ReportList', () => {
     render(<ReportList reports={[buildSummary({ outcome: 'Cut Short' })]} />);
 
     expect(screen.getByRole('listitem')).toHaveTextContent(/3 Findings.*Cut Short/);
+  });
+
+  it('offers to re-check a Report’s Advisories', () => {
+    render(<ReportList reports={[buildSummary()]} />);
+
+    expect(screen.getByRole('button', { name: 'Re-check Advisories for https://www.example.com' })).toBeInTheDocument();
+  });
+
+  it('does not offer a re-check for an Unreachable scan, which detected nothing to look up', () => {
+    render(<ReportList reports={[buildSummary({ target: null, outcome: 'Unreachable', findingCount: 0 })]} />);
+
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 
   it('keeps the order it was given', () => {

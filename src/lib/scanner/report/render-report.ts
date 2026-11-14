@@ -191,7 +191,12 @@ const describeRobots = ({ robotsFile, pagesAskedToAvoid }: ScanResult): string =
 const BUNDLED_LIMIT =
   'Components are identified from the address a script is loaded from and from what the running page reports about itself. Libraries bundled into the Target’s own script files are not identified.';
 
-const renderComponentCoverage = ({ advisorySource, advisoriesAsOf, detectedComponents }: ScanResult): string => {
+const renderComponentCoverage = ({
+  advisorySource,
+  advisoriesAsOf,
+  advisoriesRecheckedAt,
+  detectedComponents,
+}: ScanResult): string => {
   if (advisorySource === null || advisoriesAsOf === null) {
     return '<p>No Advisory data was used, so components were not checked for known vulnerabilities.</p>';
   }
@@ -203,10 +208,16 @@ const renderComponentCoverage = ({ advisorySource, advisoriesAsOf, detectedCompo
     ${detectedComponents.map(({ name, version }) => `<li>${escapeHtml(name)} ${escapeHtml(version)}</li>`).join('\n    ')}
   </ul>`;
 
+  const recheckNote =
+    advisoriesRecheckedAt === null
+      ? ''
+      : `<p>Component Findings were re-checked on ${escapeHtml(advisoriesRecheckedAt.slice(0, 10))} without visiting the Target again.</p>`;
+
   return `<h3>Detected Components</h3>
   ${components}
   <p>${BUNDLED_LIMIT}</p>
-  <p>Advisories came from the ${escapeHtml(advisorySource)}, current as of ${escapeHtml(advisoriesAsOf.slice(0, 10))}.</p>`;
+  <p>Advisories came from the ${escapeHtml(advisorySource)}, current as of ${escapeHtml(advisoriesAsOf.slice(0, 10))}.</p>
+  ${recheckNote}`;
 };
 
 const renderCoverage = (result: ScanResult): string => {

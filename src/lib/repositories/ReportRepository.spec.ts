@@ -34,6 +34,7 @@ const buildResult = (overrides: Partial<ScanResult> = {}): ScanResult => ({
   robotsFile: 'missing',
   advisorySource: 'Retire.js repository',
   advisoriesAsOf: '2026-11-11T21:21:53Z',
+  advisoriesRecheckedAt: null,
   detectedComponents: [{ name: 'jquery', version: '3.7.1', sightings: [] }],
   checksPerformed: ['Missing Referrer-Policy'],
   ...overrides,
@@ -103,6 +104,56 @@ describe('ReportRepository', () => {
         await expect(repository.readHtml(id)).resolves.toBeNull();
       }
     );
+  });
+
+  describe('readResult', () => {
+    it('returns the structured result saved with a Report', async () => {
+      const id = await repository.save(buildResult(), '<!doctype html>');
+
+      await expect(repository.readResult(id)).resolves.toEqual(buildResult());
+    });
+
+    it('returns null for a Report that does not exist', async () => {
+      await expect(repository.readResult('20200101T000000000Z-nothing.example')).resolves.toBeNull();
+    });
+
+    it('returns null for a malformed id', async () => {
+      await expect(repository.readResult('../secret')).resolves.toBeNull();
+    });
+
+    it('returns null when the saved file is no longer a valid result', async () => {
+      const id = await repository.save(buildResult(), '<!doctype html>');
+
+      await writeFile(path.join(directory, 'reports', `${id}.json`), '{"outcome":"Splendid"}');
+
+      await expect(repository.readResult(id)).resolves.toBeNull();
+    });
+  });
+
+  describe('replace', () => {
+    it('overwrites a saved Report and its result under the same id', async () => {
+      const id = await repository.save(buildResult(), '<!doctype html><p>old</p>');
+      const rechecked = buildResult({ advisoriesRecheckedAt: '2027-03-02T09:30:00.000Z' });
+
+      await repository.replace(id, rechecked, '<!doctype html><p>new</p>');
+
+      await expect(Promise.all([repository.readHtml(id), repository.readResult(id)])).resolves.toEqual([
+        '<!doctype html><p>new</p>',
+        rechecked,
+      ]);
+    });
+
+    it('adds no new files', async () => {
+      const id = await repository.save(buildResult(), '<!doctype html>');
+
+      await repository.replace(id, buildResult(), '<!doctype html>');
+
+      await expect(readdir(path.join(directory, 'reports'))).resolves.toHaveLength(2);
+    });
+
+    it('refuses a malformed id', async () => {
+      await expect(repository.replace('../secret', buildResult(), 'x')).rejects.toThrow('Not a Report id.');
+    });
   });
 
   describe('list', () => {

@@ -30,6 +30,7 @@ const buildResult = (overrides: Partial<ScanResult> = {}): ScanResult => ({
   robotsFile: 'missing',
   advisorySource: 'Retire.js repository',
   advisoriesAsOf: '2026-11-11T21:21:53Z',
+  advisoriesRecheckedAt: null,
   detectedComponents: [],
   checksPerformed: ['Missing Referrer-Policy', 'No Content-Security-Policy'],
   ...overrides,
@@ -335,6 +336,16 @@ describe('renderReport', () => {
       expect(textOf(buildResult())).toContain(
         'Advisories came from the Retire.js repository, current as of 2026-11-11.'
       );
+    });
+
+    it('says when the Advisories were re-checked after the scan', () => {
+      expect(textOf(buildResult({ advisoriesRecheckedAt: '2027-03-02T09:30:00.000Z' }))).toContain(
+        'Component Findings were re-checked on 2027-03-02 without visiting the Target again.'
+      );
+    });
+
+    it('says nothing about a re-check when there has been none', () => {
+      expect(textOf(buildResult())).not.toContain('re-checked');
     });
 
     it('says when no Advisory data was used', () => {
