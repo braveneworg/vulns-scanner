@@ -1,0 +1,412 @@
+import { chromium } from 'playwright-core';
+
+import { openBrowserSession } from './browser-session';
+
+vi.mock('playwright-core', () => ({ chromium: { launch: vi.fn() } }));
+
+interface ContextOptions {
+  ignoreHTTPSErrors: boolean;
+}
+
+const fakeResponse = {
+  url: () => 'https://www.example.com/home',
+  status: () => 200,
+  headersArray: () => Promise.resolve([{ name: 'Server', value: 'nginx' }]),
+};
+
+const metaTag = (content: string | null) => ({ getAttribute: () => Promise.resolve(content) });
+const anchors = [{ href: 'https://www.example.com/about' }, { href: 'mailto:hello@example.com' }];
+
+const scripts = [{ src: 'https://cdn.example.net/jquery-3.4.1.min.js' }];
+const RUNTIME_ANSWERS = new Map<string, unknown>([
+  ['window.jQuery.fn.jquery', '3.4.1'],
+  ['window.Vue.version', 42],
+]);
+
+const elementsFor = (selector: string): object[] => (selector.startsWith('script') ? scripts : anchors);
+
+const buildPage = () => ({
+  goto: vi.fn().mockResolvedValue(fakeResponse),
+  close: vi.fn().mockResolvedValue(undefined),
+  // Stands in for the page: answers by which known expression the evaluated source contains.
+  evaluate: vi.fn((source: string) => {
+    const known = [...RUNTIME_ANSWERS.keys()].find((expression) => source.includes(expression));
+
+    return known === undefined
+      ? Promise.reject(new Error('ReferenceError'))
+      : Promise.resolve(RUNTIME_ANSWERS.get(known));
+  }),
+  locator: vi.fn((selector: string) =>
+    selector.startsWith('meta')
+      ? { all: () => Promise.resolve([metaTag("default-src 'self'"), metaTag(null)]) }
+      : { evaluateAll: <Result>(read: (elements: object[]) => Result) => Promise.resolve(read(elementsFor(selector))) }
+  ),
+});
+
+type FakePage = ReturnType<typeof buildPage>;
+
+const netError = (code: string): Error => new Error(`page.goto: net::${code} at https://example.com/`);
+
+/** Wires a fake browser whose every context serves the given page. */
+const launchWith = (page: FakePage = buildPage()) => {
+  const robotsGet = vi.fn();
+  const contexts: { close: ReturnType<typeof vi.fn>; options: ContextOptions }[] = [];
+  const newContext = vi.fn((options: ContextOptions) => {
+    const context = {
+      newPage: vi.fn().mockResolvedValue(page),
+      close: vi.fn().mockResolvedValue(undefined),
+      request: { get: robotsGet },
+    };
+
+    contexts.push({ close: context.close, options });
+
+    return Promise.resolve(context);
+  });
+  const close = vi.fn().mockResolvedValue(undefined);
+
+  vi.mocked(chromium.launch).mockResolvedValue({ newContext, close } as never);
+
+  return { newContext, close, contexts, page, robotsGet };
+};
+
+describe('openBrowserSession', () => {
+  it('launches a headless browser', async () => {
+    launchWith();
+
+    await openBrowserSession();
+
+    expect(chromium.launch).toHaveBeenCalledExactlyOnceWith({ headless: true });
+  });
+
+  it('validates certificates, refuses downloads and blocks service workers', async () => {
+    const { newContext } = launchWith();
+
+    await openBrowserSession();
+
+    expect(newContext).toHaveBeenCalledExactlyOnceWith({
+      ignoreHTTPSErrors: false,
+      acceptDownloads: false,
+      serviceWorkers: 'block',
+    });
+  });
+
+  it('closes the browser when the session is closed', async () => {
+    const { close } = launchWith();
+    const session = await openBrowserSession();
+
+    await session.close();
+
+    expect(close).toHaveBeenCalledOnce();
+  });
+
+  describe('loading a page that answers', () => {
+    it('records the address after redirects, the status and the headers', async () => {
+      launchWith();
+      const { loadPage } = await openBrowserSession();
+
+      await expect(loadPage('https://example.com/')).resolves.toMatchObject({
+        kind: 'loaded',
+        observation: {
+          pageAddress: 'https://www.example.com/home',
+          statusCode: 200,
+          responseHeaders: [{ name: 'Server', value: 'nginx' }],
+          certificateProblem: null,
+          httpsUnavailable: false,
+        },
+      });
+    });
+
+    it('records the policies declared in meta tags, skipping a tag with no content', async () => {
+      launchWith();
+      const { loadPage } = await openBrowserSession();
+
+      await expect(loadPage('https://example.com/')).resolves.toMatchObject({
+        observation: { metaContentSecurityPolicies: ["default-src 'self'"] },
+      });
+    });
+
+    it('records where the page’s links point, as the browser resolved them', async () => {
+      launchWith();
+      const { loadPage } = await openBrowserSession();
+
+      await expect(loadPage('https://example.com/')).resolves.toMatchObject({
+        observation: { links: ['https://www.example.com/about', 'mailto:hello@example.com'] },
+      });
+    });
+
+    it('records the addresses of the scripts the page loaded', async () => {
+      launchWith();
+      const { loadPage } = await openBrowserSession();
+
+      await expect(loadPage('https://example.com/')).resolves.toMatchObject({
+        observation: { scriptAddresses: ['https://cdn.example.net/jquery-3.4.1.min.js'] },
+      });
+    });
+
+    it('asks the running page for each expression it was given and records the text answers', async () => {
+      launchWith();
+      const { loadPage } = await openBrowserSession({
+        runtimeExpressions: ['window.jQuery.fn.jquery', 'window.Vue.version', 'window.missing.version'],
+      });
+
+      await expect(loadPage('https://example.com/')).resolves.toMatchObject({
+        observation: { runtimeValues: [{ expression: 'window.jQuery.fn.jquery', value: '3.4.1' }] },
+      });
+    });
+
+    it('wraps each expression so that one that throws in the page answers nothing', async () => {
+      const { page } = launchWith();
+      const { loadPage } = await openBrowserSession({ runtimeExpressions: ['window.jQuery.fn.jquery'] });
+
+      await loadPage('https://example.com/');
+
+      expect(page.evaluate).toHaveBeenCalledExactlyOnceWith(
+        expect.stringMatching(
+          /^\(\(\) => \{ try \{ return \(window\.jQuery\.fn\.jquery\); \} catch \{ return null; \} \}\)\(\)$/
+        )
+      );
+    });
+
+    it('truncates an overlong answer', async () => {
+      const { page } = launchWith();
+
+      page.evaluate.mockResolvedValue('9'.repeat(500));
+      const { loadPage } = await openBrowserSession({ runtimeExpressions: ['window.jQuery.fn.jquery'] });
+
+      await expect(loadPage('https://example.com/')).resolves.toMatchObject({
+        observation: { runtimeValues: [{ value: '9'.repeat(64) }] },
+      });
+    });
+
+    it('evaluates nothing in the page when given no expressions', async () => {
+      const { page } = launchWith();
+      const { loadPage } = await openBrowserSession();
+
+      await loadPage('https://example.com/');
+
+      expect(page.evaluate).not.toHaveBeenCalled();
+    });
+
+    it('closes the tab afterwards', async () => {
+      const { page } = launchWith();
+      const { loadPage } = await openBrowserSession();
+
+      await loadPage('https://example.com/');
+
+      expect(page.close).toHaveBeenCalledOnce();
+    });
+
+    it('loads every page of a scan in one browsing context, as a visitor’s browser would', async () => {
+      const { newContext } = launchWith();
+      const { loadPage } = await openBrowserSession();
+
+      await loadPage('https://example.com/');
+      await loadPage('https://example.com/about');
+
+      expect(newContext).toHaveBeenCalledOnce();
+    });
+  });
+
+  describe('loading a page with a certificate problem', () => {
+    const buildDistrustedPage = (): FakePage => {
+      const page = buildPage();
+
+      page.goto.mockRejectedValueOnce(netError('ERR_CERT_DATE_INVALID'));
+
+      return page;
+    };
+
+    it('continues past it and records the problem on the Observation', async () => {
+      launchWith(buildDistrustedPage());
+      const { loadPage } = await openBrowserSession();
+
+      await expect(loadPage('https://www.example.com/')).resolves.toMatchObject({
+        kind: 'loaded',
+        observation: { certificateProblem: 'The certificate has expired or is not yet valid.' },
+      });
+    });
+
+    it('replaces the browsing context with one that accepts the certificate', async () => {
+      const { contexts } = launchWith(buildDistrustedPage());
+      const { loadPage } = await openBrowserSession();
+
+      await loadPage('https://www.example.com/');
+
+      expect(contexts.map(({ options, close }) => [options.ignoreHTTPSErrors, close.mock.calls.length])).toEqual([
+        [false, 1],
+        [true, 0],
+      ]);
+    });
+
+    it('records the problem on later pages of the same origin too', async () => {
+      launchWith(buildDistrustedPage());
+      const { loadPage } = await openBrowserSession();
+
+      await loadPage('https://www.example.com/');
+
+      await expect(loadPage('https://www.example.com/about')).resolves.toMatchObject({
+        observation: { certificateProblem: 'The certificate has expired or is not yet valid.' },
+      });
+    });
+
+    it('does not blame a page of another origin for it', async () => {
+      const page = buildDistrustedPage();
+
+      launchWith(page);
+      const { loadPage } = await openBrowserSession();
+
+      await loadPage('https://www.example.com/');
+      page.goto.mockResolvedValue({ ...fakeResponse, url: () => 'https://elsewhere.example/' });
+
+      await expect(loadPage('https://www.example.com/out')).resolves.toMatchObject({
+        observation: { certificateProblem: null },
+      });
+    });
+
+    it('reports the page unreachable if it then fails for another reason', async () => {
+      const page = buildDistrustedPage();
+
+      page.goto.mockRejectedValueOnce(netError('ERR_CONNECTION_REFUSED'));
+      launchWith(page);
+      const { loadPage } = await openBrowserSession();
+
+      await expect(loadPage('https://www.example.com/')).resolves.toEqual({
+        kind: 'unreachable',
+        reason: 'The address refused the connection.',
+      });
+    });
+
+    it('gives up as unreachable if the certificate is rejected a second time', async () => {
+      const page = buildDistrustedPage();
+
+      page.goto.mockRejectedValueOnce(netError('ERR_CERT_DATE_INVALID'));
+      launchWith(page);
+      const { loadPage } = await openBrowserSession();
+
+      await expect(loadPage('https://www.example.com/')).resolves.toEqual({
+        kind: 'unreachable',
+        reason: 'The certificate has expired or is not yet valid.',
+      });
+    });
+  });
+
+  describe('loading a page that does not answer', () => {
+    const unansweredPage = (code: string): FakePage => {
+      const page = buildPage();
+
+      page.goto.mockRejectedValue(netError(code));
+
+      return page;
+    };
+
+    it('reports it unreachable in plain words', async () => {
+      launchWith(unansweredPage('ERR_NAME_NOT_RESOLVED'));
+      const { loadPage } = await openBrowserSession();
+
+      await expect(loadPage('https://example.com/')).resolves.toEqual({
+        kind: 'unreachable',
+        reason: 'There is no site at that name.',
+      });
+    });
+
+    it('does not try again', async () => {
+      const { page } = launchWith(unansweredPage('ERR_CONNECTION_REFUSED'));
+      const { loadPage } = await openBrowserSession();
+
+      await loadPage('https://example.com/');
+
+      expect(page.goto).toHaveBeenCalledOnce();
+    });
+
+    it('reports a navigation that produced no response as unreachable', async () => {
+      const page = buildPage();
+
+      page.goto.mockResolvedValue(null);
+      launchWith(page);
+      const { loadPage } = await openBrowserSession();
+
+      await expect(loadPage('https://example.com/')).resolves.toEqual({
+        kind: 'unreachable',
+        reason: 'The page could not be loaded.',
+      });
+    });
+
+    it('still closes the tab', async () => {
+      const { page } = launchWith(unansweredPage('ERR_CONNECTION_REFUSED'));
+      const { loadPage } = await openBrowserSession();
+
+      await loadPage('https://example.com/');
+
+      expect(page.close).toHaveBeenCalledOnce();
+    });
+  });
+
+  describe('reading robots.txt', () => {
+    const robotsAnswer = (status: number, text = '') => ({ status: () => status, text: () => Promise.resolve(text) });
+
+    it('requests /robots.txt from the Target without failing on an error status', async () => {
+      const { robotsGet } = launchWith();
+
+      robotsGet.mockResolvedValue(robotsAnswer(200));
+      const { readRobotsFile } = await openBrowserSession();
+
+      await readRobotsFile('https://example.com');
+
+      expect(robotsGet).toHaveBeenCalledExactlyOnceWith('https://example.com/robots.txt', {
+        failOnStatusCode: false,
+        maxRedirects: 5,
+        timeout: 15_000,
+      });
+    });
+
+    it('returns the file when the Target has one', async () => {
+      const { robotsGet } = launchWith();
+
+      robotsGet.mockResolvedValue(robotsAnswer(200, 'User-agent: *\nDisallow: /private'));
+      const { readRobotsFile } = await openBrowserSession();
+
+      await expect(readRobotsFile('https://example.com')).resolves.toEqual({
+        status: 'found',
+        text: 'User-agent: *\nDisallow: /private',
+      });
+    });
+
+    it('reads only the first 500 KiB of an oversized file', async () => {
+      const { robotsGet } = launchWith();
+
+      robotsGet.mockResolvedValue(robotsAnswer(200, 'x'.repeat(600_000)));
+      const { readRobotsFile } = await openBrowserSession();
+
+      await expect(readRobotsFile('https://example.com')).resolves.toMatchObject({
+        text: expect.toSatisfy((text: string) => text.length === 512_000),
+      });
+    });
+
+    it.each([404, 410, 403])('treats %i as the Target having no robots.txt', async (status) => {
+      const { robotsGet } = launchWith();
+
+      robotsGet.mockResolvedValue(robotsAnswer(status));
+      const { readRobotsFile } = await openBrowserSession();
+
+      await expect(readRobotsFile('https://example.com')).resolves.toEqual({ status: 'missing' });
+    });
+
+    it.each([500, 503, 301])('treats %i as robots.txt being unavailable', async (status) => {
+      const { robotsGet } = launchWith();
+
+      robotsGet.mockResolvedValue(robotsAnswer(status));
+      const { readRobotsFile } = await openBrowserSession();
+
+      await expect(readRobotsFile('https://example.com')).resolves.toEqual({ status: 'unavailable' });
+    });
+
+    it('treats a failed request as robots.txt being unavailable', async () => {
+      const { robotsGet } = launchWith();
+
+      robotsGet.mockRejectedValue(new Error('apiRequestContext.get: socket hang up'));
+      const { readRobotsFile } = await openBrowserSession();
+
+      await expect(readRobotsFile('https://example.com')).resolves.toEqual({ status: 'unavailable' });
+    });
+  });
+});

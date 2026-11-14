@@ -144,6 +144,8 @@ describe('the measured source set', () => {
       'src/app/page.tsx',
       'src/hooks/use-mobile.ts',
       'src/lib/repositories/AdvisoryRepository.ts',
+      'src/lib/scanner/browser/browser-session.ts',
+      'src/lib/scanner/browser/load-failure.ts',
       'src/lib/scanner/checks/header-checks.ts',
       'src/lib/scanner/checks/observation-fixture.ts',
       'src/lib/scanner/checks/response-headers.ts',
