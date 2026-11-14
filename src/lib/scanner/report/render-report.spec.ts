@@ -1,0 +1,373 @@
+import type { ComponentFinding, WeaknessFinding } from '@/lib/scanner/types/Finding';
+import type { ScanResult } from '@/lib/scanner/types/ScanResult';
+
+import { renderReport } from './render-report';
+
+const buildFinding = (overrides: Partial<WeaknessFinding> = {}): WeaknessFinding => ({
+  kind: 'weakness',
+  checkId: 'missing-referrer-policy',
+  area: 'Headers',
+  title: 'Missing Referrer-Policy',
+  severity: 'Low',
+  confidence: 'Confirmed',
+  explanation: 'The page sets no Referrer-Policy.',
+  remediation: 'Send a Referrer-Policy header.',
+  sightings: [{ pageAddress: 'https://example.com/', evidence: [] }],
+  ...overrides,
+});
+
+const buildResult = (overrides: Partial<ScanResult> = {}): ScanResult => ({
+  enteredAddress: 'example.com',
+  target: 'https://www.example.com',
+  outcome: 'Complete',
+  outcomeDetail: null,
+  startedAt: '2026-11-14T10:00:00.000Z',
+  finishedAt: '2026-11-14T10:00:05.000Z',
+  scannedPages: [{ address: 'https://www.example.com/' }],
+  findings: [],
+  pageBudget: 25,
+  pagesAskedToAvoid: 0,
+  robotsFile: 'missing',
+  advisorySource: 'Retire.js repository',
+  advisoriesAsOf: '2026-11-11T21:21:53Z',
+  detectedComponents: [],
+  checksPerformed: ['Missing Referrer-Policy', 'No Content-Security-Policy'],
+  ...overrides,
+});
+
+/** The Report with tags removed and whitespace collapsed, for assertions about wording. */
+const textOf = (result: ScanResult): string =>
+  renderReport(result)
+    .replace(/<style>[^]*?<\/style>/, ' ')
+    .replaceAll(/<[^>]+>/g, ' ')
+    .replaceAll(/\s+/g, ' ');
+
+describe('renderReport', () => {
+  describe('as a self-contained document', () => {
+    const html = renderReport(buildResult({ findings: [buildFinding()] }));
+
+    it('is a complete HTML document', () => {
+      expect(html).toMatch(/^<!doctype html>/i);
+    });
+
+    it.each(['<script', '<link', '<img', '<iframe', ' src=', ' href=', 'url(', '@import'])(
+      'contains nothing that could load a resource or run code: %s',
+      (fragment) => {
+        expect(html.toLowerCase()).not.toContain(fragment);
+      }
+    );
+
+    it('forbids the browser from loading anything or running scripts', () => {
+      expect(html).toContain(
+        `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">`
+      );
+    });
+  });
+
+  describe('heading', () => {
+    it('shows the Entered Address', () => {
+      expect(textOf(buildResult())).toContain('Entered Address example.com');
+    });
+
+    it('shows the Target it led to', () => {
+      expect(textOf(buildResult())).toContain('Target https://www.example.com');
+    });
+
+    it('shows when the scan ran', () => {
+      expect(textOf(buildResult())).toContain('2026-11-14 10:00 UTC');
+    });
+  });
+
+  describe('Findings', () => {
+    const findings = [
+      buildFinding({ title: 'Low one', severity: 'Low' }),
+      buildFinding({ title: 'Medium unconfirmed', severity: 'Medium', confidence: 'Unconfirmed' }),
+      buildFinding({ title: 'Critical one', severity: 'Critical' }),
+      buildFinding({ title: 'Medium confirmed', severity: 'Medium' }),
+    ];
+
+    it('opens with a count for every Severity', () => {
+      expect(textOf(buildResult({ findings }))).toContain('1 Critical 0 High 2 Medium 1 Low 0 Informational');
+    });
+
+    it('lists Findings by Severity, Confirmed ahead of Unconfirmed', () => {
+      const text = textOf(buildResult({ findings }));
+      const positions = ['Critical one', 'Medium confirmed', 'Medium unconfirmed', 'Low one'].map((title) =>
+        text.lastIndexOf(title)
+      );
+
+      expect(positions).toEqual(positions.toSorted((first, second) => first - second));
+    });
+
+    it('shows a Finding’s explanation, remediation, pages and evidence', () => {
+      const text = textOf(
+        buildResult({
+          findings: [
+            buildFinding({ sightings: [{ pageAddress: 'https://example.com/a', evidence: ['Server: nginx/1.18.0'] }] }),
+          ],
+        })
+      );
+
+      expect(text).toEqual(
+        expect.stringMatching(
+          /The page sets no Referrer-Policy\..*Send a Referrer-Policy header\..*https:\/\/example\.com\/a.*Server: nginx\/1\.18\.0/
+        )
+      );
+    });
+
+    it('gives no overall grade', () => {
+      expect(textOf(buildResult({ findings }))).not.toMatch(/grade|score/i);
+    });
+
+    it('says a Complete scan found nothing, and that this is not a clean bill of health', () => {
+      expect(textOf(buildResult())).toEqual(expect.stringMatching(/No Findings\..*does not mean the Target is safe/));
+    });
+  });
+
+  describe('a Detected Component with Advisories', () => {
+    const component: ComponentFinding = {
+      kind: 'component',
+      component: 'jquery',
+      version: '1.6.2',
+      severity: 'High',
+      confidence: 'Confirmed',
+      advisories: [
+        {
+          summary: 'Regex in its jQuery.htmlPrefilter sometimes may introduce XSS',
+          severity: 'High',
+          identifiers: ['CVE-2020-11022', 'GHSA-gxr4-xjj5-5px2'],
+          references: ['https://nvd.nist.gov/vuln/detail/CVE-2020-11022'],
+          range: { atOrAbove: '1.2.0', below: '3.5.0' },
+        },
+        {
+          summary: 'XSS with location.hash',
+          severity: 'Medium',
+          identifiers: ['CVE-2011-4969'],
+          references: [],
+          range: { below: '1.6.3' },
+        },
+      ],
+      sightings: [
+        { pageAddress: 'https://example.com/', evidence: ['Loaded from https://example.com/jquery-1.6.2.js'] },
+      ],
+    };
+    const text = textOf(buildResult({ findings: [component, buildFinding()] }));
+
+    it('is headed by the component and its version', () => {
+      expect(text).toContain('jquery 1.6.2 High Confirmed Component');
+    });
+
+    it('is counted once, at its highest Severity, however many Advisories it has', () => {
+      expect(text).toContain('0 Critical 1 High 0 Medium 1 Low 0 Informational');
+    });
+
+    it('says how many Advisories match', () => {
+      expect(text).toContain('2 published Advisories cover this version of jquery.');
+    });
+
+    it('lists each Advisory with its Severity, identifiers and the version that fixes it', () => {
+      expect(text).toEqual(
+        expect.stringMatching(
+          /High Regex in its jQuery\.htmlPrefilter.*CVE-2020-11022, GHSA-gxr4-xjj5-5px2.*Fixed in 3\.5\.0.*Medium XSS with location\.hash.*CVE-2011-4969.*Fixed in 1\.6\.3/
+        )
+      );
+    });
+
+    it('shows where to read more', () => {
+      expect(text).toContain('https://nvd.nist.gov/vuln/detail/CVE-2020-11022');
+    });
+
+    it('recommends the version that clears every listed Advisory', () => {
+      expect(text).toContain('What to do: Update jquery to 3.5.0 or later.');
+    });
+
+    it('shows where the component was seen', () => {
+      expect(text).toEqual(expect.stringMatching(/Seen on.*Loaded from https:\/\/example\.com\/jquery-1\.6\.2\.js/));
+    });
+
+    it('uses the singular for one Advisory', () => {
+      const single = { ...component, advisories: component.advisories.slice(0, 1) };
+
+      expect(textOf(buildResult({ findings: [single] }))).toContain('1 published Advisory covers this version');
+    });
+
+    it('escapes everything about it', () => {
+      const hostile = { ...component, component: '<b>x</b>', version: '<i>1</i>' };
+
+      expect(renderReport(buildResult({ findings: [hostile] }))).not.toMatch(/<b>|<i>/);
+    });
+  });
+
+  describe('untrusted text from the Target', () => {
+    const hostile = '<script>alert("x")</script><img src=x onerror=alert(1)>';
+
+    it('escapes evidence', () => {
+      const html = renderReport(
+        buildResult({
+          findings: [buildFinding({ sightings: [{ pageAddress: 'https://example.com/', evidence: [hostile] }] })],
+        })
+      );
+
+      expect(html).toContain('&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;&lt;img src=x onerror=alert(1)&gt;');
+    });
+
+    it('escapes page addresses', () => {
+      const html = renderReport(buildResult({ scannedPages: [{ address: `https://example.com/?q=${hostile}` }] }));
+
+      expect(html).not.toContain('<script>');
+    });
+
+    it('escapes the Entered Address and the Target', () => {
+      const html = renderReport(buildResult({ enteredAddress: `a&b'${hostile}`, target: hostile }));
+
+      expect(html).toContain('a&amp;b&#39;&lt;script&gt;');
+    });
+
+    it('escapes the Outcome detail', () => {
+      const html = renderReport(buildResult({ outcome: 'Blocked', outcomeDetail: hostile }));
+
+      expect(html).not.toContain('<img');
+    });
+  });
+
+  describe('a scan that did not finish', () => {
+    const unreachable = buildResult({
+      outcome: 'Unreachable',
+      outcomeDetail: 'The address never answered.',
+      target: null,
+      scannedPages: [],
+    });
+    const blockedEarly = buildResult({
+      outcome: 'Blocked',
+      outcomeDetail: 'The Target answered 429.',
+      scannedPages: [],
+    });
+    const blockedLate = buildResult({
+      outcome: 'Blocked',
+      outcomeDetail: 'The Target answered 429.',
+      findings: [buildFinding()],
+    });
+
+    it('leads an Unreachable scan with that fact and the reason', () => {
+      expect(textOf(unreachable)).toEqual(
+        expect.stringMatching(/Unreachable.*The address never answered\..*Coverage Statement/)
+      );
+    });
+
+    it.each([
+      ['Unreachable', unreachable],
+      ['Blocked', blockedEarly],
+    ])('never presents an %s scan as having no Findings', (_outcome, result) => {
+      expect(textOf(result)).not.toMatch(/No Findings|0 (Critical|High|Medium|Low|Informational)/);
+    });
+
+    it('says an Unreachable scan has no Target', () => {
+      expect(textOf(unreachable)).toContain('Target None: the Entered Address never answered');
+    });
+
+    it('leads a Blocked scan with that fact, ahead of any Findings', () => {
+      const text = textOf(blockedLate);
+
+      expect(text.indexOf('The Target answered 429.')).toBeLessThan(text.indexOf('Missing Referrer-Policy'));
+    });
+
+    it('marks Findings from before a block as partial', () => {
+      expect(textOf(blockedLate)).toMatch(
+        /Partial: these Findings cover only the pages examined before the scan was blocked/
+      );
+    });
+
+    it('says a Cut Short scan stopped at the Page Budget', () => {
+      expect(textOf(buildResult({ outcome: 'Cut Short' }))).toMatch(/Cut Short.*Page Budget/);
+    });
+  });
+
+  describe('Coverage Statement', () => {
+    it('says how many Scanned Pages were examined and lists them', () => {
+      const text = textOf(
+        buildResult({ scannedPages: [{ address: 'https://example.com/' }, { address: 'https://example.com/about' }] })
+      );
+
+      expect(text).toEqual(expect.stringMatching(/2 Scanned Pages.*https:\/\/example\.com\/about/));
+    });
+
+    it('uses the singular for one Scanned Page', () => {
+      expect(textOf(buildResult())).toContain('1 Scanned Page ');
+    });
+
+    it('states the Page Budget the scan ran under', () => {
+      expect(textOf(buildResult())).toContain('1 Scanned Page examined, of a Page Budget of 25.');
+    });
+
+    it('says how many linked pages the Target asked crawlers to stay out of', () => {
+      expect(textOf(buildResult({ robotsFile: 'found', pagesAskedToAvoid: 3 }))).toContain(
+        'The Target’s robots.txt asked crawlers to stay out of 3 linked pages. They were not requested.'
+      );
+    });
+
+    it('uses the singular for one page the scan stayed out of', () => {
+      expect(textOf(buildResult({ robotsFile: 'found', pagesAskedToAvoid: 1 }))).toContain('1 linked page. It was');
+    });
+
+    it('says when robots.txt put no linked page off limits', () => {
+      expect(textOf(buildResult({ robotsFile: 'found' }))).toContain(
+        'The Target’s robots.txt put none of the linked pages off limits.'
+      );
+    });
+
+    it('says when the Target has no robots.txt', () => {
+      expect(textOf(buildResult())).toContain('The Target has no robots.txt, so no page was off limits.');
+    });
+
+    it('says when robots.txt could not be read and so no links were followed', () => {
+      expect(textOf(buildResult({ robotsFile: 'unavailable' }))).toContain(
+        'The Target’s robots.txt could not be read, so the scan followed no links and examined only the entry page.'
+      );
+    });
+
+    it('says nothing about robots.txt for a scan that stopped at the entry page', () => {
+      expect(textOf(buildResult({ robotsFile: 'not-read', outcome: 'Unreachable', scannedPages: [] }))).not.toContain(
+        'robots.txt'
+      );
+    });
+
+    it('states which Advisory data was used and how current it was', () => {
+      expect(textOf(buildResult())).toContain(
+        'Advisories came from the Retire.js repository, current as of 2026-11-11.'
+      );
+    });
+
+    it('says when no Advisory data was used', () => {
+      expect(textOf(buildResult({ advisorySource: null, advisoriesAsOf: null }))).toContain(
+        'No Advisory data was used, so components were not checked for known vulnerabilities.'
+      );
+    });
+
+    it('lists every Detected Component, including those with no Advisories', () => {
+      const result = buildResult({
+        detectedComponents: [
+          { name: 'jquery', version: '3.7.1', sightings: [] },
+          { name: 'vue', version: '3.4.0', sightings: [] },
+        ],
+      });
+
+      expect(textOf(result)).toEqual(expect.stringMatching(/Detected Components.*jquery 3\.7\.1.*vue 3\.4\.0/));
+    });
+
+    it('says when no component was identified, and what kind it cannot identify', () => {
+      expect(textOf(buildResult())).toEqual(
+        expect.stringMatching(/No third-party components were identified\..*bundled into the Target’s own script files/)
+      );
+    });
+
+    it('lists the Checks the scan ran', () => {
+      expect(textOf(buildResult())).toEqual(
+        expect.stringMatching(/Checks performed.*Missing Referrer-Policy.*No Content-Security-Policy/)
+      );
+    });
+
+    it('says what a Passive Scan cannot see', () => {
+      expect(textOf(buildResult())).toMatch(/Passive Scan.*cannot see/);
+    });
+  });
+});

@@ -256,6 +256,19 @@
       "rules": { "security/detect-non-literal-fs-filename": "off" }
     },
     {
+      "files": [
+        "src/lib/repositories/ReportRepository.ts",
+        "src/lib/repositories/ReportRepository.spec.ts",
+        "src/lib/repositories/AdvisoryRepository.ts",
+        "src/lib/repositories/AdvisoryRepository.spec.ts"
+      ],
+      "rules": { "security/detect-non-literal-fs-filename": "off" }
+    },
+    {
+      "files": ["src/lib/scanner/components/detect-components.ts"],
+      "rules": { "security/detect-non-literal-regexp": "off" }
+    },
+    {
       "files": ["**/*.spec.ts", "**/*.spec.tsx", "tests/**", "**/test-utils/**", "setupTests.ts"],
       "plugins": ["typescript", "oxc", "unicorn", "react", "jsx-a11y", "nextjs", "import", "vitest"],
       "rules": {

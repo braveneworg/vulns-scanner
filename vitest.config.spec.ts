@@ -139,11 +139,26 @@ describe('the measured source set', () => {
   // new file with no spec drags the headline number down — that should be a
   // visible edit to this list, made on purpose, not a silent coverage drop
   // discovered in CI.
-  it('is exactly the three first-party modules with specs', () => {
+  it('is exactly the first-party modules with specs', () => {
     expect(measuredFiles(resolveExclude())).toEqual([
       'src/app/page.tsx',
       'src/hooks/use-mobile.ts',
+      'src/lib/scanner/checks/header-checks.ts',
+      'src/lib/scanner/checks/observation-fixture.ts',
+      'src/lib/scanner/checks/response-headers.ts',
+      'src/lib/scanner/checks/run-checks.ts',
+      'src/lib/scanner/checks/transport-checks.ts',
+      'src/lib/scanner/components/detect-components.ts',
+      'src/lib/scanner/components/version-compare.ts',
+      'src/lib/scanner/crawl/page-links.ts',
+      'src/lib/scanner/crawl/robots-rules.ts',
+      'src/lib/scanner/detect-block.ts',
+      'src/lib/scanner/report/format-scan-time.ts',
+      'src/lib/scanner/report/render-report.ts',
+      'src/lib/scanner/report/report-styles.ts',
       'src/lib/utils.ts',
+      'src/lib/validation/entered-address.ts',
+      'src/lib/validation/scan-result.ts',
     ]);
   });
 });
