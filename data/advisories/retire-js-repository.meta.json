@@ -1,0 +1,9 @@
+{
+  "name": "Retire.js repository",
+  "source": "https://github.com/RetireJS/retire.js/blob/master/repository/jsrepository-v3.json",
+  "commit": "0a997046b9a38c073dea8c864b015e515fc677ec",
+  "asOf": "2026-11-11T21:21:53Z",
+  "fetchedAt": "2026-11-14",
+  "licence": "Apache-2.0",
+  "licenceFile": "RETIRE-JS-LICENSE.txt"
+}
