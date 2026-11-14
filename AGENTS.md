@@ -4,7 +4,7 @@ Last updated: 2026-10-10
 
 <!-- BEGIN:nextjs-agent-rules -->
 
-# This is NOT the Next.js you know
+## This is NOT the Next.js you know
 
 This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
 
@@ -91,6 +91,11 @@ Versions track `package.json` — update this block when they change.
 - Next.js 16 (App Router, Turbopack dev, webpack build), React 19.
 - shadcn/ui (Radix), Tailwind v4, lucide-react, RHF 7 + Zod 4;
   TanStack Query 5; Vitest 4
+- `playwright-core` (Apache-2.0, no npm dependencies) drives the headless
+  browser, and only `src/lib/scanner/browser/` may import it (ADR 0003). Its
+  Chromium build is not an npm package: run
+  `pnpm exec playwright-core install chromium-headless-shell` once per
+  machine and again after every `playwright-core` bump.
 - `shadcn` itself is **not** a dependency and must not become one. Add
   components with `pnpm dlx shadcn@latest add <component>`; its Tailwind
   stylesheet is vendored at `src/app/shadcn.css`. The package is the CLI, and
