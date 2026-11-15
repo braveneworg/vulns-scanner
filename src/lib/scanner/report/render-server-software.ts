@@ -1,7 +1,8 @@
 import type { ComponentFinding } from '@/lib/scanner/types/Finding';
 import type { ScanResult, ServerSoftwareRecord } from '@/lib/scanner/types/ScanResult';
 
-import { escapeHtml, renderAdvisoryList, renderSightings } from './report-parts';
+import { formatScanDate } from './format-scan-time';
+import { escapeHtml, renderAdvisoryList, renderFindingArticle } from './report-parts';
 
 /**
  * Server software a Target announced is reported at lower Confidence than a
@@ -29,21 +30,22 @@ export const renderServerSoftware = (
   const record = serverSoftware.find((software) => software.product === component && software.version === version);
   const count = `${advisories.length} published ${advisories.length === 1 ? 'Advisory names' : 'Advisories name'}`;
 
-  return `
-<article class="finding severity-${severity.toLowerCase()}">
-  <h3>${escapeHtml(component)} ${escapeHtml(version)}</h3>
-  <p class="labels"><span class="severity">${severity}</span> <span>${confidence}</span> <span>Component</span></p>
-  <p>${count} this version of ${escapeHtml(component)}.</p>
+  return renderFindingArticle({
+    heading: `${escapeHtml(component)} ${escapeHtml(version)}`,
+    severity,
+    confidence,
+    area: 'Component',
+    sightings,
+    body: `<p>${count} this version of ${escapeHtml(component)}.</p>
   <p>${WHY_UNCONFIRMED}</p>
   ${distributionCaveat(record?.distribution)}
   ${renderAdvisoryList(advisories)}
-  <p><strong>What to do:</strong> Check the installed ${escapeHtml(component)} against these Advisories, and update it if it is unpatched.</p>
-  ${renderSightings(sightings)}
-</article>`;
+  <p><strong>What to do:</strong> Check the installed ${escapeHtml(component)} against these Advisories, and update it if it is unpatched.</p>`,
+  });
 };
 
 const describeLookup = ({ lookup, lookedUpAt }: ServerSoftwareRecord): string => {
-  const date = escapeHtml((lookedUpAt ?? '').slice(0, 10));
+  const date = escapeHtml(formatScanDate(lookedUpAt ?? ''));
   const sentences = new Map<ServerSoftwareRecord['lookup'], string>([
     ['advisories', `Advisories found in the NVD on ${date}.`],
     ['none', `the NVD listed no Advisories for this version on ${date}.`],

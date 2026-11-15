@@ -1,8 +1,8 @@
+import { mostSeriousFirst } from '@/lib/scanner/most-serious-first';
 import type { ComponentFinding } from '@/lib/scanner/types/Finding';
 import type { Observation } from '@/lib/scanner/types/Observation';
 import type { ServerSoftwareRecord } from '@/lib/scanner/types/ScanResult';
-import type { ServerAdvisoryLookup, ServerLookup } from '@/lib/scanner/types/ServerLookup';
-import { SEVERITIES } from '@/lib/scanner/types/Severity';
+import { LOOKUP_UNAVAILABLE, type ServerAdvisoryLookup, type ServerLookup } from '@/lib/scanner/types/ServerLookup';
 
 import { detectServerSoftware, type ServerSoftware } from './server-software';
 
@@ -18,8 +18,6 @@ interface Examined {
   finding: ComponentFinding | null;
 }
 
-const UNAVAILABLE: ServerLookup = { status: 'unavailable' };
-
 const toFinding = ({ product, version, sightings }: ServerSoftware, lookup: ServerLookup): ComponentFinding | null => {
   if (lookup.status !== 'found') {
     return null;
@@ -27,9 +25,7 @@ const toFinding = ({ product, version, sightings }: ServerSoftware, lookup: Serv
 
   // The lookup's order is kept: Advisories known to be exploited come first.
   const { advisories } = lookup;
-  const [mostSerious] = advisories.toSorted(
-    (first, second) => SEVERITIES.indexOf(first.severity) - SEVERITIES.indexOf(second.severity)
-  );
+  const [mostSerious] = mostSeriousFirst(advisories);
 
   return mostSerious === undefined
     ? null
@@ -61,7 +57,7 @@ const examineOne = async (software: ServerSoftware, lookUp: ServerAdvisoryLookup
   }
 
   // A lookup that fails is a gap in coverage, never a failed scan.
-  const lookup = await lookUp(cpeName).catch(() => UNAVAILABLE);
+  const lookup = await lookUp(cpeName).catch(() => LOOKUP_UNAVAILABLE);
   const finding = toFinding(software, lookup);
 
   return {

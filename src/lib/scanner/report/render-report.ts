@@ -1,14 +1,16 @@
+import { isServerSoftwareFinding } from '@/lib/scanner/components/finding-source';
 import { compareVersions } from '@/lib/scanner/components/version-compare';
+import { compareSeverity } from '@/lib/scanner/most-serious-first';
 import type { Advisory } from '@/lib/scanner/types/AdvisorySet';
 import { CONFIDENCES } from '@/lib/scanner/types/Confidence';
 import type { ComponentFinding, Finding, WeaknessFinding } from '@/lib/scanner/types/Finding';
-import type { Outcome } from '@/lib/scanner/types/Outcome';
+import { type Outcome, STOPPED_EARLY } from '@/lib/scanner/types/Outcome';
 import type { ScanResult } from '@/lib/scanner/types/ScanResult';
 import { SEVERITIES } from '@/lib/scanner/types/Severity';
 
-import { formatScanTime } from './format-scan-time';
+import { formatScanDate, formatScanTime } from './format-scan-time';
 import { renderServerCoverage, renderServerSoftware } from './render-server-software';
-import { escapeHtml, renderAdvisoryList, renderSightings } from './report-parts';
+import { escapeHtml, renderAdvisoryList, renderFindingArticle } from './report-parts';
 import { REPORT_STYLES } from './report-styles';
 
 const REPORT_POLICY = "default-src 'none'; style-src 'unsafe-inline'";
@@ -26,16 +28,13 @@ const OUTCOME_MEANINGS = new Map<Outcome, string>([
   ['Unreachable', 'The Entered Address never answered, so nothing was examined.'],
 ]);
 
-const STOPPED_EARLY: readonly Outcome[] = ['Blocked', 'Unreachable'];
-
 const PASSIVE_SCAN_LIMITS =
   'This was a Passive Scan: it requested only what an ordinary visitor’s browser would request. It cannot see software the Target runs but never reveals, anything behind a login, or weaknesses that only show when a Target is attacked. A Report with no Findings does not mean the Target is safe.';
 
 const sortFindings = (findings: Finding[]): Finding[] =>
   findings.toSorted(
     (first, second) =>
-      SEVERITIES.indexOf(first.severity) - SEVERITIES.indexOf(second.severity) ||
-      CONFIDENCES.indexOf(first.confidence) - CONFIDENCES.indexOf(second.confidence)
+      compareSeverity(first, second) || CONFIDENCES.indexOf(first.confidence) - CONFIDENCES.indexOf(second.confidence)
   );
 
 const renderHeading = ({ enteredAddress, target, startedAt }: ScanResult): string => `
@@ -72,14 +71,16 @@ const renderWeakness = ({
   explanation,
   remediation,
   sightings,
-}: WeaknessFinding): string => `
-<article class="finding severity-${severity.toLowerCase()}">
-  <h3>${escapeHtml(title)}</h3>
-  <p class="labels"><span class="severity">${severity}</span> <span>${confidence}</span> <span>${area}</span></p>
-  <p>${escapeHtml(explanation)}</p>
-  <p><strong>What to do:</strong> ${escapeHtml(remediation)}</p>
-  ${renderSightings(sightings)}
-</article>`;
+}: WeaknessFinding): string =>
+  renderFindingArticle({
+    heading: escapeHtml(title),
+    severity,
+    confidence,
+    area,
+    sightings,
+    body: `<p>${escapeHtml(explanation)}</p>
+  <p><strong>What to do:</strong> ${escapeHtml(remediation)}</p>`,
+  });
 
 /** The lowest version that is past every listed Advisory's affected range. */
 const fixedVersion = (advisories: Advisory[]): string =>
@@ -94,23 +95,25 @@ const renderComponent = ({
   confidence,
   advisories,
   sightings,
-}: ComponentFinding): string => `
-<article class="finding severity-${severity.toLowerCase()}">
-  <h3>${escapeHtml(component)} ${escapeHtml(version)}</h3>
-  <p class="labels"><span class="severity">${severity}</span> <span>${confidence}</span> <span>Component</span></p>
-  <p>${advisories.length} published ${advisories.length === 1 ? 'Advisory covers' : 'Advisories cover'} this version of ${escapeHtml(component)}.</p>
+}: ComponentFinding): string =>
+  renderFindingArticle({
+    heading: `${escapeHtml(component)} ${escapeHtml(version)}`,
+    severity,
+    confidence,
+    area: 'Component',
+    sightings,
+    body: `<p>${advisories.length} published ${advisories.length === 1 ? 'Advisory covers' : 'Advisories cover'} this version of ${escapeHtml(component)}.</p>
   ${renderAdvisoryList(advisories)}
-  <p><strong>What to do:</strong> Update ${escapeHtml(component)} to ${escapeHtml(fixedVersion(advisories))} or later.</p>
-  ${renderSightings(sightings)}
-</article>`;
+  <p><strong>What to do:</strong> Update ${escapeHtml(component)} to ${escapeHtml(fixedVersion(advisories))} or later.</p>`,
+  });
 
 const renderFinding = (finding: Finding, result: ScanResult): string => {
   if (finding.kind === 'weakness') {
     return renderWeakness(finding);
   }
 
-  // Unconfirmed component Findings are server software a Target announced; they are worded differently.
-  return finding.confidence === 'Confirmed' ? renderComponent(finding) : renderServerSoftware(finding, result);
+  // Server software a Target announced is worded differently from a component read from served code.
+  return isServerSoftwareFinding(finding) ? renderServerSoftware(finding, result) : renderComponent(finding);
 };
 
 const NOT_A_CLEAN_BILL =
@@ -193,7 +196,7 @@ const describeUnexaminedScripts = (count: number): string => {
  * Advisory data. It asks the NVD nothing, so server software stays as it was.
  */
 const describeRecheck = (recheckedAt: string, announcedServerSoftware: boolean): string =>
-  `<p>Findings for components identified from the code the Target served were re-checked on ${escapeHtml(recheckedAt.slice(0, 10))} without visiting the Target again.${
+  `<p>Findings for components identified from the code the Target served were re-checked on ${escapeHtml(formatScanDate(recheckedAt))} without visiting the Target again.${
     announcedServerSoftware
       ? ' Server software the Target announced was not looked up again: what the Report says about it is as of the scan.'
       : ''
@@ -225,7 +228,7 @@ const renderComponentCoverage = ({
   ${components}
   <p>${DETECTION_LIMIT}</p>
   ${describeUnexaminedScripts(unexaminedScriptCount)}
-  <p>Advisories came from the ${escapeHtml(advisorySource)}, current as of ${escapeHtml(advisoriesAsOf.slice(0, 10))}.</p>
+  <p>Advisories came from the ${escapeHtml(advisorySource)}, current as of ${escapeHtml(formatScanDate(advisoriesAsOf))}.</p>
   ${recheckNote}`;
 };
 

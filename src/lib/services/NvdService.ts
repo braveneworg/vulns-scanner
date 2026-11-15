@@ -3,10 +3,11 @@ import 'server-only';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import * as path from 'node:path';
 
+import { compareSeverity } from '@/lib/scanner/most-serious-first';
 import type { Advisory } from '@/lib/scanner/types/AdvisorySet';
-import type { ServerAdvisoryLookup, ServerLookup } from '@/lib/scanner/types/ServerLookup';
-import { SEVERITIES } from '@/lib/scanner/types/Severity';
+import { LOOKUP_UNAVAILABLE, type ServerAdvisoryLookup, type ServerLookup } from '@/lib/scanner/types/ServerLookup';
 import { type NvdCacheEntry, nvdCacheEntrySchema, nvdResponseSchema } from '@/lib/validation/nvd-response';
+import { waitFor } from '@/lib/wait-for';
 
 /**
  * Looks up, in the NVD, the Advisories published for a product and version a
@@ -37,17 +38,10 @@ export interface NvdService {
   lookup: ServerAdvisoryLookup;
 }
 
-const UNAVAILABLE: ServerLookup = { status: 'unavailable' };
-
-const waitFor = (milliseconds: number): Promise<void> =>
-  new Promise((resolve) => {
-    setTimeout(resolve, milliseconds);
-  });
-
 /** Advisories known to be exploited in the wild come first; the rest follow by Severity. */
 const exploitedThenSerious = (first: Advisory, second: Advisory): number =>
   Number(second.knownExploitedSince !== undefined) - Number(first.knownExploitedSince !== undefined) ||
-  SEVERITIES.indexOf(first.severity) - SEVERITIES.indexOf(second.severity);
+  compareSeverity(first, second);
 
 const cacheFileFor = (cacheDirectory: string, cpeName: string): string =>
   path.join(cacheDirectory, `${cpeName.replaceAll(':', '_').replaceAll('*', '-')}.json`);
@@ -105,7 +99,7 @@ export const createNvdService = ({
   return {
     lookup: async (cpeName) => {
       if (!PLAIN_APPLICATION_CPE.test(cpeName)) {
-        return UNAVAILABLE;
+        return LOOKUP_UNAVAILABLE;
       }
 
       const cacheFile = cacheFileFor(cacheDirectory, cpeName);
@@ -126,7 +120,7 @@ export const createNvdService = ({
       }
 
       // An old answer, shown with its own date, is better than none.
-      return cached === null ? UNAVAILABLE : toLookup(cached);
+      return cached === null ? LOOKUP_UNAVAILABLE : toLookup(cached);
     },
   };
 };

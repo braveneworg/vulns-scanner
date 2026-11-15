@@ -5,10 +5,7 @@ import { Badge } from '@/components/ui/badge';
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty';
 import type { ReportSummary } from '@/lib/repositories/ReportRepository';
 import { formatScanTime } from '@/lib/scanner/report/format-scan-time';
-import type { Outcome } from '@/lib/scanner/types/Outcome';
-
-/** A scan that stopped early has no count to show: "0 Findings" would read as a clean result. */
-const STOPPED_EARLY: readonly Outcome[] = ['Blocked', 'Unreachable'];
+import { STOPPED_EARLY } from '@/lib/scanner/types/Outcome';
 
 interface ReportListProps {
   /** Shown in the order given; the repository returns newest first. */

@@ -23,6 +23,9 @@ const weaknessSchema = z.object({
   sightings: sightingsSchema,
 });
 
+/** What an Advisory says when its source published no summary. */
+export const NO_ADVISORY_SUMMARY = 'No summary was published for this Advisory.';
+
 export const advisorySchema = z.object({
   summary: z.string(),
   severity: z.enum(SEVERITIES),

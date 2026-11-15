@@ -3,6 +3,7 @@ import type { AdvisorySet } from '@/lib/scanner/types/AdvisorySet';
 import type { ScanResult } from '@/lib/scanner/types/ScanResult';
 
 import { componentFindings } from './detect-components';
+import { isServerSoftwareFinding } from './finding-source';
 
 /**
  * Matches a saved scan against Advisory data again, without visiting the
@@ -17,8 +18,8 @@ export const recheckResult = (result: ScanResult, advisories: AdvisorySet, now: 
   ...result,
   findings: mostSeriousFirst([
     ...componentFindings(result.detectedComponents, advisories.libraries),
-    // Weaknesses are as observed. Unconfirmed component Findings came from an NVD lookup, not from this data.
-    ...result.findings.filter(({ kind, confidence }) => kind === 'weakness' || confidence === 'Unconfirmed'),
+    // Weaknesses are as observed. Server software Findings came from an NVD lookup, not from this data.
+    ...result.findings.filter((finding) => finding.kind === 'weakness' || isServerSoftwareFinding(finding)),
   ]),
   advisorySource: advisories.sourceName,
   advisoriesAsOf: advisories.asOf,
