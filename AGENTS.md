@@ -142,7 +142,7 @@ Versions track `package.json` — update this block when they change.
 ## Commands
 
 ```bash
-pnpm run dev                  # Dev server (Turbopack)
+pnpm run dev                  # Dev server (Turbopack), bound to 127.0.0.1 — see ADR 0002
 pnpm run build                # Production build (webpack)
 pnpm run test:run             # Unit tests once (test = watch mode)
 pnpm run typegen              # Generate .next/types (PageProps, LayoutProps, …)
