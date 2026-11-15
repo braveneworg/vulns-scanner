@@ -26,6 +26,21 @@ seconds. The rule above still holds where it matters: the browser is handed
 patterns and reports which matched, knowing nothing of libraries or
 Advisories, and detection still reads only Observations.
 
+A second thing changed after the first real scans: a scan has two browsing
+contexts, not one. Every page loads in a context that validates certificates,
+so cookies carry from page to page as they would for a visitor. When a
+certificate fails, the scan continues past it and reports it, and Chromium can
+only be told to accept certificates for a whole context, never for one origin.
+The first version replaced the scan's context with an accepting one, which
+switched validation off for every origin until the scan ended. Now a second,
+accepting context is opened on the first failure and used only for pages of
+the origins whose certificate failed; cookies are copied across so they still
+follow the visitor. The origin is read from the navigation request the browser
+reports as failed, because the error it throws names the address that was
+asked for, not the one a redirect led to. What remains: inside a page of a
+distrusted origin, a script from a third origin with a bad certificate loads
+where a visitor's browser would have blocked it.
+
 ## Considered Options
 
 - **Matching file-content patterns in the app's process** — simplest, and fast
