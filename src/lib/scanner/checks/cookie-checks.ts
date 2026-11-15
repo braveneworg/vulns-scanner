@@ -49,7 +49,7 @@ export const COOKIE_CHECKS: Check[] = [
     severity: 'Medium',
     explanation:
       'A cookie set without the Secure attribute is also sent over plain HTTP, where anyone on the network path can read it.',
-    remediation: 'Add the Secure attribute to every cookie the site sets.',
+    remediation: 'Add the Secure attribute to every cookie the Target sets.',
     // On a page served over HTTP the missing HTTPS is the Finding; Secure cannot help there.
     examine: (observation) =>
       observation.pageAddress.startsWith('https:') ? namesLacking(cookiesOf(observation), 'secure') : null,

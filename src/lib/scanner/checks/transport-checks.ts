@@ -36,7 +36,7 @@ export const TRANSPORT_CHECKS: Check[] = [
     severity: 'High',
     explanation:
       'HTTPS was tried first and the Target did not offer it, so the scan fell back to HTTP. Everything visitors send and receive can be read and altered in transit.',
-    remediation: 'Serve the site over HTTPS and redirect HTTP to it.',
+    remediation: 'Serve the Target over HTTPS and redirect HTTP to it.',
     examine: ({ httpsUnavailable }) => (httpsUnavailable ? [] : null),
   },
   {
@@ -70,7 +70,7 @@ export const TRANSPORT_CHECKS: Check[] = [
     title: 'Missing HSTS header',
     severity: 'Medium',
     explanation:
-      'Without Strict-Transport-Security, a visitor’s first request can be made over HTTP and intercepted before the site redirects it to HTTPS.',
+      'Without Strict-Transport-Security, a visitor’s first request can be made over HTTP and intercepted before the Target redirects it to HTTPS.',
     remediation: 'Send Strict-Transport-Security with a max-age of at least six months on every HTTPS response.',
     examine: examineHsts,
   },

@@ -17,7 +17,7 @@ describe('describeLoadFailure', () => {
   });
 
   it.each([
-    ['ERR_NAME_NOT_RESOLVED', /no site at that name/i],
+    ['ERR_NAME_NOT_RESOLVED', /^Nothing answers at that name\.$/],
     ['ERR_CONNECTION_REFUSED', /refused the connection/],
     ['ERR_CONNECTION_TIMED_OUT', /did not answer in time/],
     ['ERR_SSL_PROTOCOL_ERROR', /secure connection could not be made/],

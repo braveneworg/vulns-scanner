@@ -23,7 +23,7 @@ export default async function Home() {
         <h1 className="text-2xl font-semibold tracking-tight">Site vulnerability scanner</h1>
         <p className="text-muted-foreground text-sm">
           A scan only requests what an ordinary visitor’s browser would, and reports the weaknesses it can see from the
-          outside. It never attacks the site, guesses paths or works around bot protection.
+          outside. It never attacks the Target, guesses paths or works around bot protection.
         </p>
       </header>
 

@@ -15,7 +15,7 @@ const CERTIFICATE_PROBLEMS = new Map<string, string>([
 ]);
 
 const UNREACHABLE_REASONS = new Map<string, string>([
-  ['ERR_NAME_NOT_RESOLVED', 'There is no site at that name.'],
+  ['ERR_NAME_NOT_RESOLVED', 'Nothing answers at that name.'],
   ['ERR_CONNECTION_REFUSED', 'The address refused the connection.'],
   ['ERR_CONNECTION_TIMED_OUT', TIMED_OUT],
   ['ERR_TIMED_OUT', TIMED_OUT],

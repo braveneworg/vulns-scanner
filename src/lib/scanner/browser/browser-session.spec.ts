@@ -824,7 +824,7 @@ describe('openBrowserSession', () => {
 
       await expect(loadPage('https://example.com/')).resolves.toEqual({
         kind: 'unreachable',
-        reason: 'There is no site at that name.',
+        reason: 'Nothing answers at that name.',
       });
     });
 

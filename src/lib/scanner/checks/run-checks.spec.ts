@@ -18,6 +18,14 @@ describe('runChecks', () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 
+  // CONTEXT.md: the thing a scan examines is the Target, never a "site".
+  it.each(CHECK_CATALOGUE.map(({ id, explanation, remediation }) => [id, `${explanation} ${remediation}`]))(
+    'never calls the Target a site in what %s tells the reader',
+    (_id, wording) => {
+      expect(wording).not.toMatch(/\b(?:the|this|a) site\b|\bsite’s\b/i);
+    }
+  );
+
   it('holds the twenty Checks that were planned', () => {
     expect(CHECK_CATALOGUE).toHaveLength(20);
   });

@@ -240,7 +240,7 @@ describe('renderReport', () => {
 
     it('adds the distribution caveat when the banner names one', () => {
       expect(text).toContain(
-        'The banner names Ubuntu. Distributions fix vulnerabilities in their packages without changing this version number, so some or all of these may already be fixed.'
+        'The banner names Ubuntu. Distributions fix vulnerabilities in the software they ship without changing this version number, so some or all of these may already be fixed.'
       );
     });
 
@@ -260,10 +260,24 @@ describe('renderReport', () => {
       expect(text).not.toMatch(/Fixed in|or later/);
     });
 
-    it('says to check the installed package before acting', () => {
+    it('says to check what is installed before acting', () => {
       expect(text).toContain(
-        'What to do: Check the installed Apache HTTP Server package against these Advisories, and update it if it is unpatched.'
+        'What to do: Check the installed Apache HTTP Server against these Advisories, and update it if it is unpatched.'
       );
+    });
+
+    // CONTEXT.md lists these as words to avoid for the Target and for a Detected Component.
+    it('keeps to the glossary’s words', () => {
+      const rich = textOf(
+        buildResult({
+          findings: [apache],
+          serverSoftware: [software('Ubuntu')],
+          unexaminedScriptCount: 2,
+          advisoriesRecheckedAt: '2027-03-02T09:30:00.000Z',
+        })
+      );
+
+      expect(rich).not.toMatch(/\b(?:the|this|a) site\b|\bsite’s\b|\bSite\b|\blibrar(?:y|ies)\b|\bpackages?\b/);
     });
 
     it('shows the first 20 Advisories of a long list and counts the rest', () => {
@@ -418,9 +432,34 @@ describe('renderReport', () => {
       );
     });
 
-    it('says when the Advisories were re-checked after the scan', () => {
+    it('says which Findings were re-checked after the scan', () => {
       expect(textOf(buildResult({ advisoriesRecheckedAt: '2027-03-02T09:30:00.000Z' }))).toContain(
-        'Component Findings were re-checked on 2027-03-02 without visiting the Target again.'
+        'Findings for components identified from the code the Target served were re-checked on 2027-03-02 without visiting the Target again.'
+      );
+    });
+
+    it('says a re-check did not look server software up again', () => {
+      const result = buildResult({
+        advisoriesRecheckedAt: '2027-03-02T09:30:00.000Z',
+        serverSoftware: [
+          {
+            product: 'nginx',
+            version: '1.18.0',
+            distribution: null,
+            lookup: 'none',
+            lookedUpAt: '2026-11-14T12:00:00Z',
+          },
+        ],
+      });
+
+      expect(textOf(result)).toContain(
+        'Server software the Target announced was not looked up again: what the Report says about it is as of the scan.'
+      );
+    });
+
+    it('says nothing about server software in a re-check when the Target announced none', () => {
+      expect(textOf(buildResult({ advisoriesRecheckedAt: '2027-03-02T09:30:00.000Z' }))).not.toContain(
+        'not looked up again'
       );
     });
 
@@ -430,7 +469,7 @@ describe('renderReport', () => {
 
     it('says when no Advisory data was used', () => {
       expect(textOf(buildResult({ advisorySource: null, advisoriesAsOf: null }))).toContain(
-        'No Advisory data was used, so components were not checked for known vulnerabilities.'
+        'No Advisory data was used, so components were not matched against Advisories.'
       );
     });
 
@@ -453,7 +492,7 @@ describe('renderReport', () => {
 
     it('says how many script files could not be looked inside', () => {
       expect(textOf(buildResult({ unexaminedScriptCount: 3 }))).toContain(
-        '3 script files were too large or too slow to look inside, so a library bundled there would be missed.'
+        '3 script files were too large or too slow to look inside, so a component bundled there would be missed.'
       );
     });
 

@@ -22,7 +22,7 @@ const NVD_LIMIT = 'An Advisory the NVD has not yet analysed cannot be found this
 const distributionCaveat = (distribution: string | null | undefined): string =>
   distribution == null
     ? ''
-    : `<p>The banner names ${escapeHtml(distribution)}. Distributions fix vulnerabilities in their packages without changing this version number, so some or all of these may already be fixed.</p>`;
+    : `<p>The banner names ${escapeHtml(distribution)}. Distributions fix vulnerabilities in the software they ship without changing this version number, so some or all of these may already be fixed.</p>`;
 
 const describeHiddenAdvisories = (total: number): string =>
   total > MAX_ADVISORIES_SHOWN
@@ -47,7 +47,7 @@ export const renderServerSoftware = (
   <ul class="advisories">${advisories.slice(0, MAX_ADVISORIES_SHOWN).map(renderAdvisory).join('')}
   </ul>
   ${describeHiddenAdvisories(advisories.length)}
-  <p><strong>What to do:</strong> Check the installed ${escapeHtml(component)} package against these Advisories, and update it if it is unpatched.</p>
+  <p><strong>What to do:</strong> Check the installed ${escapeHtml(component)} against these Advisories, and update it if it is unpatched.</p>
   ${renderSightings(sightings)}
 </article>`;
 };
