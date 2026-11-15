@@ -79,9 +79,9 @@ _Avoid_: Results page, dashboard, output
 
 **Coverage Statement**:
 The part of a Report that says what the scan did and did not examine: how many
-Scanned Pages, whether the Page Budget cut it short, how many pages the Target
-asked crawlers to stay out of, how current the Advisories were, and what a
-Passive Scan cannot see.
+Scanned Pages, whether the Page Budget cut it short, how many linked pages did
+not load, how many pages the Target asked crawlers to stay out of, how current
+the Advisories were, and what a Passive Scan cannot see.
 _Avoid_: Disclaimer, limitations, caveats
 
 **Confidence**:
