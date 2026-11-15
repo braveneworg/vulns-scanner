@@ -1,35 +1,9 @@
-import type { Finding, Sighting } from './Finding';
+import type { DetectedComponent } from './DetectedComponent';
+import type { Finding } from './Finding';
 import type { Outcome } from './Outcome';
-import type { RobotsFileStatus } from './PageLoader';
-
-/**
- * A Detected Component as saved with a scan. Where it was seen is kept so the
- * result can be matched again later, against newer Advisory data.
- */
-export interface ComponentVersion {
-  name: string;
-  version: string;
-  sightings: Sighting[];
-}
-
-/** Server software a Target announced, and what came of asking the NVD about it. */
-export interface ServerSoftwareRecord {
-  product: string;
-  version: string;
-  /** The distribution the banner named, whose packages are patched without a version change. */
-  distribution: string | null;
-  /**
-   * `advisories`: the NVD lists some. `none`: it lists none. `unavailable`: it
-   * could not be asked. `not-known`: the scanner has no NVD name for the product.
-   */
-  lookup: 'advisories' | 'none' | 'unavailable' | 'not-known';
-  /** ISO 8601 time the NVD's answer was obtained, or null when there was none. */
-  lookedUpAt: string | null;
-}
-
-export interface ScannedPage {
-  address: string;
-}
+import type { RobotsFileStatus } from './RobotsFileStatus';
+import type { ScannedPage } from './ScannedPage';
+import type { ServerSoftwareRecord } from './ServerSoftwareRecord';
 
 /**
  * The structured result of one scan. It is saved beside the Report so the
@@ -63,7 +37,7 @@ export interface ScanResult {
   /** Script files that were too large or too slow to look inside for bundled libraries. */
   unexaminedScriptCount: number;
   /** Every component the scan identified, whether or not an Advisory matches it. */
-  detectedComponents: ComponentVersion[];
+  detectedComponents: DetectedComponent[];
   serverSoftware: ServerSoftwareRecord[];
   /** Titles of the Checks this scan ran, for the Coverage Statement. */
   checksPerformed: string[];

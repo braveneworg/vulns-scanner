@@ -1,7 +1,9 @@
 import { CHECK_CATALOGUE } from '@/lib/scanner/checks/run-checks';
 import { buildObservation, findingNames, headersWith } from '@/lib/scanner/test-utils/observation-fixture';
 import type { Observation } from '@/lib/scanner/types/Observation';
-import type { PageLoad, PageLoader, ScanBrowser } from '@/lib/scanner/types/PageLoader';
+import type { PageLoad } from '@/lib/scanner/types/PageLoad';
+import type { PageLoader } from '@/lib/scanner/types/PageLoader';
+import type { ScanBrowser } from '@/lib/scanner/types/ScanBrowser';
 import type { ScanResult } from '@/lib/scanner/types/ScanResult';
 import { type EntryAddresses, parseEnteredAddress } from '@/lib/validation/entered-address';
 

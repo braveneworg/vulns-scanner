@@ -1,6 +1,8 @@
 import { buildObservation, findingNames, headersWith } from '@/lib/scanner/test-utils/observation-fixture';
-import type { PlainHttpBehaviour } from '@/lib/scanner/types/Observation';
-import type { PageLoad, PageLoader, RobotsFile } from '@/lib/scanner/types/PageLoader';
+import type { PageLoad } from '@/lib/scanner/types/PageLoad';
+import type { PageLoader } from '@/lib/scanner/types/PageLoader';
+import type { PlainHttpBehaviour } from '@/lib/scanner/types/PlainHttpBehaviour';
+import type { RobotsFile } from '@/lib/scanner/types/RobotsFile';
 import type { ScanResult } from '@/lib/scanner/types/ScanResult';
 
 import { PAGE_BUDGET, runScan, type RunScanOptions, type ScanProgress } from './ScanService';

@@ -1,5 +1,6 @@
 import type { ComponentFinding } from '@/lib/scanner/types/Finding';
-import type { ScanResult, ServerSoftwareRecord } from '@/lib/scanner/types/ScanResult';
+import type { ScanResult } from '@/lib/scanner/types/ScanResult';
+import type { ServerSoftwareRecord } from '@/lib/scanner/types/ServerSoftwareRecord';
 
 import { formatScanDate } from './format-scan-time';
 import { escapeHtml, renderAdvisoryList, renderFindingArticle } from './report-parts';
