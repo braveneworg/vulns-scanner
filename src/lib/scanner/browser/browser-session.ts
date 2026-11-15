@@ -8,6 +8,7 @@ import type { PageLoad, RobotsFile, ScanBrowser } from '@/lib/scanner/types/Page
 import type { SecretPattern } from '@/lib/scanner/types/SecretPattern';
 
 import { describeLoadFailure, type LoadFailure } from './load-failure';
+import { readRedirectCookies } from './redirect-cookies';
 import { examineScripts, hasScriptPatterns, type ScriptExamination, type ScriptPatterns } from './script-examination';
 
 /**
@@ -199,6 +200,7 @@ const recordPage = async (options: RecordOptions): Promise<PageRecord | RecordFa
       pageAddress,
       statusCode: response.status(),
       responseHeaders: await response.headersArray(),
+      redirectSetCookies: await readRedirectCookies(response),
       ...(await readMarkup(page)),
       runtimeValues: await askPage(page, runtimeExpressions),
       ...(await examineScripts({ page, pageAddress, responses: scriptResponses }, options)),

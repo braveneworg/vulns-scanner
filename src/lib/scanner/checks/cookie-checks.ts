@@ -4,8 +4,9 @@ import type { Observation } from '@/lib/scanner/types/Observation';
 import { headerValues } from './response-headers';
 
 /**
- * Cookies are read from the Set-Cookie headers of a page's own response. Only
- * a cookie's name ever becomes evidence: its value may be a live session.
+ * Cookies are read from the Set-Cookie headers of a page's own response and
+ * of the Target's redirects that led to it. Only a cookie's name ever becomes
+ * evidence: its value may be a live session.
  */
 
 interface Cookie {
@@ -28,7 +29,8 @@ const parseCookie = (header: string): Cookie[] => {
     : [{ name, attributes: attributes.map((attribute) => attribute.split('=', 1).join('').trim().toLowerCase()) }];
 };
 
-const cookiesOf = (observation: Observation): Cookie[] => headerValues(observation, 'set-cookie').flatMap(parseCookie);
+const cookiesOf = (observation: Observation): Cookie[] =>
+  [...observation.redirectSetCookies, ...headerValues(observation, 'set-cookie')].flatMap(parseCookie);
 
 const isSessionCookie = ({ name }: Cookie): boolean => SESSION_NAME.test(name) && !ANTI_FORGERY_NAME.test(name);
 

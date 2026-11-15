@@ -26,6 +26,7 @@ export const buildObservation = ({
   pageAddress: 'https://example.com/',
   statusCode: 200,
   responseHeaders: Object.entries(headers).map(([name, value]) => ({ name, value })),
+  redirectSetCookies: [],
   metaContentSecurityPolicies: [],
   links: [],
   scriptAddresses: [],

@@ -44,6 +44,27 @@ describe('cookie Checks', () => {
     });
   });
 
+  describe('cookies set on a redirect that led to the page', () => {
+    it('reports one that lacks an attribute, exactly as if the page had set it', () => {
+      const observation = buildObservation({ redirectSetCookies: ['sessionid=abc; Path=/'] });
+
+      expect(findingIds(observation)).toEqual([
+        'cookie-without-secure',
+        'session-cookie-without-httponly',
+        'cookie-without-samesite',
+      ]);
+    });
+
+    it('lists a cookie once when a redirect and the page both set it', () => {
+      const observation = {
+        ...pageSetting(['theme=dark; Secure; HttpOnly']),
+        redirectSetCookies: ['theme=dark; Secure; HttpOnly'],
+      };
+
+      expect(evidenceFor(observation, 'cookie-without-samesite')).toEqual(['theme']);
+    });
+  });
+
   describe('HttpOnly on session cookies', () => {
     it.each(['sessionid', 'PHPSESSID', 'JSESSIONID', 'connect.sid', 'auth_token', 'ASP.NET_SessionId', 'jwt'])(
       'reports the session cookie %s without HttpOnly at Medium',
