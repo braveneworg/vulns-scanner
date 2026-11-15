@@ -12,4 +12,6 @@ export const findingFor = (observation: Observation, checkId: string): WeaknessF
 
 /** Every line of evidence one Check gives for one Observation. */
 export const evidenceFor = (observation: Observation, checkId: string): string[] =>
-  findingFor(observation, checkId)?.sightings.flatMap(({ evidence }) => evidence) ?? [];
+  runChecks([observation])
+    .filter((finding) => finding.checkId === checkId)
+    .flatMap(({ sightings }) => sightings.flatMap(({ evidence }) => evidence));
