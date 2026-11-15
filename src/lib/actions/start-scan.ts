@@ -4,28 +4,29 @@ import 'server-only';
 
 import { revalidatePath } from 'next/cache';
 
-import { z } from 'zod';
-
 import { loadAdvisorySet } from '@/lib/repositories/AdvisoryRepository';
 import { createReportRepository } from '@/lib/repositories/ReportRepository';
 import { openBrowserSession } from '@/lib/scanner/browser/browser-session';
 import { SECRET_PATTERNS } from '@/lib/scanner/checks/secret-patterns';
 import { contentPatternsOf, runtimeExpressionsOf } from '@/lib/scanner/components/detect-components';
 import { renderReport } from '@/lib/scanner/report/render-report';
-import type { Outcome } from '@/lib/scanner/types/Outcome';
 import { beginScan, endScan, type ScanHandle } from '@/lib/services/ActiveScanService';
 import { createNvdService } from '@/lib/services/NvdService';
 import { runScan } from '@/lib/services/ScanService';
-import { type EntryAddresses, parseEnteredAddress } from '@/lib/validation/entered-address';
+import { type EntryAddresses, parseEnteredAddress, startScanInputSchema } from '@/lib/validation/entered-address';
 
 export interface StartedScan {
   reportId: string;
-  outcome: Outcome;
-  findingCount: number;
 }
 
+/**
+ * `cancelled` is not a failure: the user stopped the scan, and is told so
+ * without an error. Every other reason a scan produced no Report is `failed`.
+ */
 export type StartScanResult =
-  { success: true; data: StartedScan } | { success: false; error: string; cancelled?: true };
+  { success: true; data: StartedScan } | { success: false; reason: 'cancelled' | 'failed'; error: string };
+
+const failed = (error: string): StartScanResult => ({ success: false, reason: 'failed', error });
 
 const MESSAGES = {
   invalid: 'Enter a web address, for example example.com.',
@@ -35,8 +36,6 @@ const MESSAGES = {
     'The headless browser is not installed. Run "pnpm exec playwright-core install chromium-headless-shell" and try again.',
   failed: 'The scan could not be completed. Try again.',
 } as const;
-
-const startScanSchema = z.object({ enteredAddress: z.string() });
 
 /**
  * An NVD API key is optional: it only raises the rate limit, and a scan must
@@ -73,7 +72,7 @@ const scanAndSave = async (entry: EntryAddresses, { signal, reportProgress }: Sc
     });
     const reportId = await createReportRepository().save(result, renderReport(result));
 
-    return { reportId, outcome: result.outcome, findingCount: result.findings.length };
+    return { reportId };
   } finally {
     signal.removeEventListener('abort', stopBrowser);
     await session.close();
@@ -83,12 +82,12 @@ const scanAndSave = async (entry: EntryAddresses, { signal, reportProgress }: Sc
 // Internal error text can carry local paths, so only a fixed message leaves the server.
 const describeFailure = (error: unknown, { signal }: ScanHandle): StartScanResult => {
   if (signal.aborted) {
-    return { success: false, cancelled: true, error: MESSAGES.cancelled };
+    return { success: false, reason: 'cancelled', error: MESSAGES.cancelled };
   }
 
   const browserMissing = error instanceof Error && error.message.includes("Executable doesn't exist");
 
-  return { success: false, error: browserMissing ? MESSAGES.browserMissing : MESSAGES.failed };
+  return failed(browserMissing ? MESSAGES.browserMissing : MESSAGES.failed);
 };
 
 /**
@@ -97,22 +96,22 @@ const describeFailure = (error: unknown, { signal }: ScanHandle): StartScanResul
  * Outcome; `success: false` means the scan itself did not produce a Report.
  */
 export const startScan = async (input: unknown): Promise<StartScanResult> => {
-  const parsedInput = startScanSchema.safeParse(input);
+  const parsedInput = startScanInputSchema.safeParse(input);
 
   if (!parsedInput.success) {
-    return { success: false, error: MESSAGES.invalid };
+    return failed(MESSAGES.invalid);
   }
 
   const entry = parseEnteredAddress(parsedInput.data.enteredAddress);
 
   if (!entry.success) {
-    return entry;
+    return failed(entry.error);
   }
 
   const handle = beginScan(entry.data.enteredAddress);
 
   if (handle === null) {
-    return { success: false, error: MESSAGES.busy };
+    return failed(MESSAGES.busy);
   }
 
   try {

@@ -1,3 +1,5 @@
+import 'server-only';
+
 import { isServerSoftwareFinding } from '@/lib/scanner/components/finding-source';
 import { compareVersions } from '@/lib/scanner/components/version-compare';
 import { compareSeverity } from '@/lib/scanner/most-serious-first';

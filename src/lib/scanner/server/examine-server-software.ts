@@ -1,3 +1,5 @@
+import 'server-only';
+
 import { mostSeriousFirst } from '@/lib/scanner/most-serious-first';
 import type { ComponentFinding } from '@/lib/scanner/types/Finding';
 import type { Observation } from '@/lib/scanner/types/Observation';

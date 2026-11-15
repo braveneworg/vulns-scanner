@@ -9,6 +9,9 @@ import { SEVERITIES } from '@/lib/scanner/types/Severity';
 /** A Report id: when the scan started, then a host made safe for a file name. It can never hold a path separator. */
 export const reportIdSchema = z.string().regex(/^\d{8}T\d{9}Z-[a-z0-9.-]{1,80}$/);
 
+/** What the re-check Server Action is called with. */
+export const recheckReportInputSchema = z.object({ reportId: reportIdSchema });
+
 const sightingsSchema = z.array(z.object({ pageAddress: z.string(), evidence: z.array(z.string()) }));
 
 const weaknessSchema = z.object({

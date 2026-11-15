@@ -1,3 +1,5 @@
+import 'server-only';
+
 /**
  * The scanner accepts loopback and private Targets, which is safe only while
  * the person asking is the person at this computer (ADR 0002). These checks

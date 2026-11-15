@@ -10,7 +10,7 @@ vi.mock('@/lib/actions/recheck-report', () => ({ recheckReport: vi.fn() }));
 const REPORT_ID = '20261114T100000123Z-example.com';
 const rechecked: RecheckReportResult = {
   success: true,
-  data: { findingCount: 4, advisoriesAsOf: '2027-03-01T00:00:00Z' },
+  data: { advisoriesAsOf: '2027-03-01T00:00:00Z' },
 };
 
 const press = async () => {

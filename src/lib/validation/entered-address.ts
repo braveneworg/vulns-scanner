@@ -116,4 +116,10 @@ export const enteredAddressSchema = z.string().superRefine((value, context) => {
 
 export const scanFormSchema = z.object({ enteredAddress: enteredAddressSchema });
 
+/**
+ * The shape of what the start-scan Server Action is called with. Only the
+ * shape: the action parses the address itself, to answer with the reason.
+ */
+export const startScanInputSchema = z.object({ enteredAddress: z.string() });
+
 export type ScanFormValues = z.infer<typeof scanFormSchema>;
