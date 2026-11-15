@@ -5,15 +5,10 @@ import { type Browser, type BrowserContext, chromium, type Page, type Response }
 import { isClientErrorStatus, isRedirectStatus, isSuccessStatus } from '@/lib/http-status';
 import type { Observation, PlainHttpBehaviour, RuntimeValue } from '@/lib/scanner/types/Observation';
 import type { PageLoad, RobotsFile, ScanBrowser } from '@/lib/scanner/types/PageLoader';
+import type { SecretPattern } from '@/lib/scanner/types/SecretPattern';
 
 import { describeLoadFailure, type LoadFailure } from './load-failure';
-import {
-  examineScripts,
-  hasScriptPatterns,
-  type ScriptExamination,
-  type ScriptPatterns,
-  type SecretPattern,
-} from './script-examination';
+import { examineScripts, hasScriptPatterns, type ScriptExamination, type ScriptPatterns } from './script-examination';
 
 /**
  * The only module that touches the headless browser (ADR 0003). Its job is to
@@ -49,7 +44,7 @@ export interface BrowserSessionOptions {
   runtimeExpressions?: string[];
   /** Regular-expression sources to look for inside the script files a page loads. */
   contentPatterns?: string[];
-  /** Kinds of secret to look for inside those script files. */
+  /** Kinds of secret to look for inside those script files and the page's inline scripts. */
   secretPatterns?: SecretPattern[];
 }
 
@@ -198,13 +193,15 @@ const recordPage = async (options: RecordOptions): Promise<PageRecord | RecordFa
       return NO_RESPONSE;
     }
 
+    const pageAddress = response.url();
+
     return {
-      pageAddress: response.url(),
+      pageAddress,
       statusCode: response.status(),
       responseHeaders: await response.headersArray(),
       ...(await readMarkup(page)),
       runtimeValues: await askPage(page, runtimeExpressions),
-      ...(await examineScripts(scriptResponses, options)),
+      ...(await examineScripts({ page, pageAddress, responses: scriptResponses }, options)),
       // The scan asks this once, for the entry page; see `checkPlainHttp`.
       plainHttp: 'not-checked',
     };

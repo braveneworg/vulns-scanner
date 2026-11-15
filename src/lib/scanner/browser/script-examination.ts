@@ -1,12 +1,14 @@
 import 'server-only';
 
-import type { BrowserContext, Response } from 'playwright-core';
+import type { BrowserContext, Page, Response } from 'playwright-core';
 
 import type { ContentMatch, Observation, SecretSighting } from '@/lib/scanner/types/Observation';
+import type { SecretPattern } from '@/lib/scanner/types/SecretPattern';
 
 /**
  * Looking inside the script files a page loads: for libraries bundled into
- * them, for secrets, and for a pointer to a source map. The text is controlled
+ * them, for secrets, and for a pointer to a source map. Scripts written into
+ * the page itself are looked inside too, for secrets only. The text is controlled
  * by the Target and some of the patterns are third-party, so all of it runs in
  * a blank page of the browser, never in this process (ADR 0003).
  */
@@ -18,11 +20,7 @@ const MAX_SCRIPT_LENGTH = 5_000_000;
  */
 const MATCH_TIMEOUT_MS = 3000;
 
-/** A kind of secret and the regular-expression source that recognises it. */
-export interface SecretPattern {
-  kind: string;
-  source: string;
-}
+const INLINE_SCRIPT_SELECTOR = 'script:not([src])';
 
 export interface ScriptPatterns {
   /** Sources that capture a library's version from recognisable text in its code. */
@@ -89,7 +87,10 @@ const inspectScript = ({
  * abandoned by closing the page, and the app — Cancel included — never stops
  * responding.
  */
-const inspectInSandbox = async (text: string, { context, contentPatterns, secretPatterns }: ExamineOptions) => {
+const inspectInSandbox = async (
+  text: string,
+  { context, contentPatterns, secretPatterns }: ExamineOptions
+): Promise<ScriptExamination> => {
   const sandbox = await context.newPage();
   const timeLimit = Promise.withResolvers<null>();
   const timer = setTimeout(() => {
@@ -119,7 +120,7 @@ export const hasScriptPatterns = ({ contentPatterns, secretPatterns }: ScriptPat
   contentPatterns.length > 0 || secretPatterns.length > 0;
 
 /** Looks inside each script file the page loaded, once per scan, one at a time. */
-export const examineScripts = async (responses: Response[], options: ExamineOptions): Promise<ScriptObservations> => {
+const examineScriptFiles = async (responses: Response[], options: ExamineOptions): Promise<ScriptObservations> => {
   const observed: ScriptObservations = {
     contentMatches: [],
     unexaminedScripts: [],
@@ -145,4 +146,66 @@ export const examineScripts = async (responses: Response[], options: ExamineOpti
   }
 
   return observed;
+};
+
+type InlineObservations = Pick<ScriptObservations, 'secretSightings' | 'unexaminedScripts'>;
+
+const NOTHING_INLINE: InlineObservations = { secretSightings: [], unexaminedScripts: [] };
+
+/**
+ * Looks for secrets in the scripts written into the page itself, all at once.
+ * A secret sighted here has no script address. When the text is too large or
+ * too slow to look inside, the page's own address is listed as unexamined.
+ */
+const examineInlineScripts = async (
+  page: Page,
+  pageAddress: string,
+  options: ExamineOptions
+): Promise<InlineObservations> => {
+  if (options.secretPatterns.length === 0) {
+    return NOTHING_INLINE;
+  }
+
+  const texts = await page
+    .locator(INLINE_SCRIPT_SELECTOR)
+    .evaluateAll((scripts) => scripts.map((script) => script.textContent ?? ''));
+  const text = texts.join('\n');
+
+  if (text.trim() === '') {
+    return NOTHING_INLINE;
+  }
+
+  // Library patterns are for script files: an inline script has no address to report a match by.
+  const examination =
+    text.length > MAX_SCRIPT_LENGTH ? null : await inspectInSandbox(text, { ...options, contentPatterns: [] });
+
+  return examination === null
+    ? { secretSightings: [], unexaminedScripts: [pageAddress] }
+    : {
+        secretSightings: examination.secrets.map((secret) => ({ ...secret, scriptAddress: null })),
+        unexaminedScripts: [],
+      };
+};
+
+export interface PageScripts {
+  page: Page;
+  /** The page's address after redirects. */
+  pageAddress: string;
+  /** The script files the page loaded. */
+  responses: Response[];
+}
+
+/** Looks inside the script files a page loaded and the scripts written into the page itself. */
+export const examineScripts = async (
+  { page, pageAddress, responses }: PageScripts,
+  options: ExamineOptions
+): Promise<ScriptObservations> => {
+  const fromFiles = await examineScriptFiles(responses, options);
+  const fromPage = await examineInlineScripts(page, pageAddress, options);
+
+  return {
+    ...fromFiles,
+    secretSightings: [...fromFiles.secretSightings, ...fromPage.secretSightings],
+    unexaminedScripts: [...fromFiles.unexaminedScripts, ...fromPage.unexaminedScripts],
+  };
 };
