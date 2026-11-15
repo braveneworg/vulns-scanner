@@ -1,7 +1,7 @@
+import { mostSeriousFirst } from '@/lib/scanner/most-serious-first';
 import type { Check } from '@/lib/scanner/types/Check';
 import type { Sighting, WeaknessFinding } from '@/lib/scanner/types/Finding';
 import type { Observation } from '@/lib/scanner/types/Observation';
-import { SEVERITIES } from '@/lib/scanner/types/Severity';
 
 import { CONTENT_CHECKS } from './content-checks';
 import { COOKIE_CHECKS } from './cookie-checks';
@@ -25,8 +25,8 @@ const sightingsOf = ({ examine }: Check, observations: Observation[]): Sighting[
  * the scan observed the thing itself.
  */
 export const runChecks = (observations: Observation[], checks: Check[] = CHECK_CATALOGUE): WeaknessFinding[] =>
-  checks
-    .flatMap((check): WeaknessFinding[] => {
+  mostSeriousFirst(
+    checks.flatMap((check): WeaknessFinding[] => {
       const sightings = sightingsOf(check, observations);
       const { id: checkId, area, title, severity, explanation, remediation } = check;
 
@@ -46,4 +46,4 @@ export const runChecks = (observations: Observation[], checks: Check[] = CHECK_C
             },
           ];
     })
-    .toSorted((first, second) => SEVERITIES.indexOf(first.severity) - SEVERITIES.indexOf(second.severity));
+  );

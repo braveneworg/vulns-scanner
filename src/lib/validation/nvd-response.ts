@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { Advisory } from '@/lib/scanner/types/AdvisorySet';
 import type { Severity } from '@/lib/scanner/types/Severity';
 
-import { advisorySchema } from './scan-result';
+import { advisorySchema, NO_ADVISORY_SUMMARY } from './scan-result';
 
 /**
  * An answer from the NVD CVE API 2.0 is external input. Only the fields the
@@ -11,7 +11,6 @@ import { advisorySchema } from './scan-result';
  */
 
 const MAX_SUMMARY_LENGTH = 300;
-const NO_SUMMARY = 'No summary was published for this Advisory.';
 const UNRATED: Severity = 'Medium';
 
 const SEVERITIES = new Map<string, Severity>([
@@ -62,7 +61,7 @@ const cveSchema = z
     const summary = descriptions.find(({ lang }) => lang === 'en')?.value;
 
     return {
-      summary: summary === undefined ? NO_SUMMARY : shorten(summary),
+      summary: summary === undefined ? NO_ADVISORY_SUMMARY : shorten(summary),
       severity: SEVERITIES.get(rating ?? '') ?? UNRATED,
       identifiers: [id],
       // Built from the validated identifier, not taken from the answer.

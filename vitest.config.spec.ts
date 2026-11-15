@@ -170,6 +170,7 @@ describe('the measured source set', () => {
       'src/lib/scanner/checks/secret-patterns.ts',
       'src/lib/scanner/checks/transport-checks.ts',
       'src/lib/scanner/components/detect-components.ts',
+      'src/lib/scanner/components/finding-source.ts',
       'src/lib/scanner/components/recheck-result.ts',
       'src/lib/scanner/components/version-compare.ts',
       'src/lib/scanner/crawl/page-links.ts',
@@ -195,6 +196,7 @@ describe('the measured source set', () => {
       'src/lib/validation/nvd-response.ts',
       'src/lib/validation/retire-repository.ts',
       'src/lib/validation/scan-result.ts',
+      'src/lib/wait-for.ts',
       'src/proxy.ts',
     ]);
   });

@@ -1,7 +1,7 @@
-import type { Advisory, Library } from '@/lib/scanner/types/AdvisorySet';
+import { mostSeriousFirst } from '@/lib/scanner/most-serious-first';
+import type { Library } from '@/lib/scanner/types/AdvisorySet';
 import type { ComponentFinding, Sighting } from '@/lib/scanner/types/Finding';
 import type { Observation } from '@/lib/scanner/types/Observation';
-import { SEVERITIES } from '@/lib/scanner/types/Severity';
 
 import { isVersionInRange } from './version-compare';
 
@@ -60,11 +60,13 @@ const toMatcher = ({ name, signatures }: Library): LibraryMatcher => ({
 });
 
 /** The version pattern is greedy enough to swallow a `.min` suffix, so it is trimmed off, as Retire.js does. */
-const firstVersion = (patterns: RegExp[], text: string): string | undefined =>
-  patterns
-    .map((pattern) => pattern.exec(text)?.[1])
-    .find((version) => version !== undefined)
-    ?.replace(/[.-]min$/, '');
+const withoutMinSuffix = (version: string): string => version.replace(/[.-]min$/, '');
+
+const firstVersion = (patterns: RegExp[], text: string): string | undefined => {
+  const version = patterns.map((pattern) => pattern.exec(text)?.[1]).find((captured) => captured !== undefined);
+
+  return version === undefined ? undefined : withoutMinSuffix(version);
+};
 
 const versionFromScript = (matcher: LibraryMatcher, scriptAddress: string): string | undefined => {
   if (scriptAddress.length > MAX_ADDRESS_LENGTH || !URL.canParse(scriptAddress)) {
@@ -88,7 +90,7 @@ const versionsOnPage = (matcher: LibraryMatcher, observation: Observation): Map<
   const fromContent = observation.contentMatches
     .filter(({ pattern }) => matcher.contentPatterns.includes(pattern))
     .map(({ version, scriptAddress }): [string, string] => [
-      version.replace(/[.-]min$/, ''),
+      withoutMinSuffix(version),
       `Found in the code of ${scriptAddress}`,
     ]);
   const versions = new Map<string, string[]>();
@@ -139,9 +141,6 @@ export const contentPatternsOf = (libraries: Library[]): string[] => [
 export const detectComponents = (observations: Observation[], libraries: Library[]): DetectedComponent[] =>
   libraries.flatMap((library) => detectLibrary(toMatcher(library), observations));
 
-const bySeverity = (first: Advisory, second: Advisory): number =>
-  SEVERITIES.indexOf(first.severity) - SEVERITIES.indexOf(second.severity);
-
 /**
  * One Finding per Detected Component that has matching Advisories — never one
  * per Advisory (ADR 0004). These are Confirmed: the version was read from what
@@ -149,11 +148,12 @@ const bySeverity = (first: Advisory, second: Advisory): number =>
  */
 export const componentFindings = (components: DetectedComponent[], libraries: Library[]): ComponentFinding[] =>
   components.flatMap(({ name, version, sightings }): ComponentFinding[] => {
-    const advisories = libraries
-      .filter((library) => library.name === name)
-      .flatMap((library) => library.advisories)
-      .filter(({ range }) => range !== null && isVersionInRange(version, range))
-      .toSorted(bySeverity);
+    const advisories = mostSeriousFirst(
+      libraries
+        .filter((library) => library.name === name)
+        .flatMap((library) => library.advisories)
+        .filter(({ range }) => range !== null && isVersionInRange(version, range))
+    );
     const [mostSerious] = advisories;
 
     return mostSerious === undefined

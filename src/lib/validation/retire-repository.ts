@@ -3,12 +3,12 @@ import { z } from 'zod';
 import type { Advisory, Library } from '@/lib/scanner/types/AdvisorySet';
 import { SEVERITIES } from '@/lib/scanner/types/Severity';
 
+import { NO_ADVISORY_SUMMARY } from './scan-result';
+
 /**
  * The Retire.js repository file is third-party data: it is validated on load,
  * and only the fields the scanner uses are kept.
  */
-
-const NO_SUMMARY = 'No summary was published for this Advisory.';
 
 /** `high` → `High`. The result is checked against the scanner's own Severity list. */
 const severitySchema = z
@@ -33,7 +33,7 @@ const vulnerabilitySchema = z
     info: z.array(z.string()).default([]),
   })
   .transform(({ below, atOrAbove, severity, identifiers, info }): Advisory => ({
-    summary: identifiers.summary ?? NO_SUMMARY,
+    summary: identifiers.summary ?? NO_ADVISORY_SUMMARY,
     severity,
     identifiers: [...identifiers.CVE, ...(identifiers.githubID === undefined ? [] : [identifiers.githubID])],
     references: info.filter(isWebAddress),

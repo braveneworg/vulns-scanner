@@ -6,6 +6,7 @@ import { RefreshCwIcon } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { recheckReport } from '@/lib/actions/recheck-report';
+import { formatScanDate } from '@/lib/scanner/report/format-scan-time';
 
 const REQUEST_FAILED = 'The Report could not be re-checked. Try again.';
 
@@ -58,7 +59,7 @@ export const RecheckButton = ({ reportId, reportName }: RecheckButtonProps) => {
       </Button>
       {outcome?.kind === 'done' && (
         <output className="text-muted-foreground text-xs">
-          Re-checked against Advisories as of {outcome.advisoriesAsOf.slice(0, 10)}.
+          Re-checked against Advisories as of {formatScanDate(outcome.advisoriesAsOf)}.
         </output>
       )}
       {outcome?.kind === 'failed' && (

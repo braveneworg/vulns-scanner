@@ -12,8 +12,9 @@ import type { Observation, PlainHttpBehaviour } from '@/lib/scanner/types/Observ
 import type { Outcome } from '@/lib/scanner/types/Outcome';
 import type { PageLoad, PageLoader, RobotsFile, ScanBrowser } from '@/lib/scanner/types/PageLoader';
 import type { ScanResult } from '@/lib/scanner/types/ScanResult';
-import type { ServerAdvisoryLookup } from '@/lib/scanner/types/ServerLookup';
+import { LOOKUP_UNAVAILABLE, type ServerAdvisoryLookup } from '@/lib/scanner/types/ServerLookup';
 import type { EntryAddresses } from '@/lib/validation/entered-address';
+import { waitFor } from '@/lib/wait-for';
 
 /** The most Scanned Pages in one scan. */
 export const PAGE_BUDGET = 25;
@@ -70,11 +71,6 @@ interface CrawlContext {
 }
 
 const NEVER_TRIED: PageLoad = { kind: 'unreachable', reason: 'No address was tried.' };
-
-const waitFor = (milliseconds: number): Promise<void> =>
-  new Promise((resolve) => {
-    setTimeout(resolve, milliseconds);
-  });
 
 /**
  * Tries the entry-page candidates in order and stops at the first that
@@ -236,7 +232,7 @@ const withDefaults = ({
   pause = waitFor,
   pageBudget = PAGE_BUDGET,
   onProgress = () => undefined,
-  lookupServerAdvisories = () => Promise.resolve({ status: 'unavailable' }),
+  lookupServerAdvisories = () => Promise.resolve(LOOKUP_UNAVAILABLE),
   advisories,
   ...given
 }: RunScanOptions): ResolvedOptions => ({

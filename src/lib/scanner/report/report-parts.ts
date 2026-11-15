@@ -1,5 +1,5 @@
 import type { Advisory } from '@/lib/scanner/types/AdvisorySet';
-import type { Sighting } from '@/lib/scanner/types/Finding';
+import type { Finding, Sighting } from '@/lib/scanner/types/Finding';
 
 /**
  * Everything in a ScanResult that came from the Target — addresses, header
@@ -22,7 +22,7 @@ const renderSighting = ({ pageAddress, evidence }: Sighting): string => `
       ${evidence.map((line) => `<code>${escapeHtml(line)}</code>`).join('\n      ')}
     </li>`;
 
-export const renderSightings = (sightings: Sighting[]): string => `
+const renderSightings = (sightings: Sighting[]): string => `
   <h4>Seen on</h4>
   <ul class="sightings">${sightings.map(renderSighting).join('')}
   </ul>`;
@@ -69,3 +69,28 @@ export const renderAdvisoryList = (advisories: Advisory[]): string => {
     ${renderAdvisoryItems(folded)}
   </details>`;
 };
+
+interface FindingArticle extends Pick<Finding, 'severity' | 'confidence' | 'sightings'> {
+  /** Already escaped. */
+  heading: string;
+  /** The Check's area, or `Component`. */
+  area: string;
+  /** The paragraphs between the labels and where it was seen. Already escaped. */
+  body: string;
+}
+
+/** The frame every Finding is shown in: heading, labels, body, then where it was seen. */
+export const renderFindingArticle = ({
+  heading,
+  severity,
+  confidence,
+  area,
+  body,
+  sightings,
+}: FindingArticle): string => `
+<article class="finding severity-${severity.toLowerCase()}">
+  <h3>${heading}</h3>
+  <p class="labels"><span class="severity">${severity}</span> <span>${confidence}</span> <span>${area}</span></p>
+  ${body}
+  ${renderSightings(sightings)}
+</article>`;
