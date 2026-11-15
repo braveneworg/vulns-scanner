@@ -10,7 +10,10 @@ export interface Advisory {
   identifiers: string[];
   /** Web addresses with more detail, as published with the Advisory. */
   references: string[];
-  range: VersionRange;
+  /** The affected versions, or null when the source says only that the detected version is affected. */
+  range: VersionRange | null;
+  /** The date CISA listed it as exploited in the wild, when it has. Such Advisories are listed first. */
+  knownExploitedSince?: string;
 }
 
 /**

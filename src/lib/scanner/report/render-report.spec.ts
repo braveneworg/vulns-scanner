@@ -32,6 +32,7 @@ const buildResult = (overrides: Partial<ScanResult> = {}): ScanResult => ({
   advisoriesAsOf: '2026-11-11T21:21:53Z',
   advisoriesRecheckedAt: null,
   unexaminedScriptCount: 0,
+  serverSoftware: [],
   detectedComponents: [],
   checksPerformed: ['Missing Referrer-Policy', 'No Content-Security-Policy'],
   ...overrides,
@@ -197,6 +198,84 @@ describe('renderReport', () => {
       const hostile = { ...component, component: '<b>x</b>', version: '<i>1</i>' };
 
       expect(renderReport(buildResult({ findings: [hostile] }))).not.toMatch(/<b>|<i>/);
+    });
+  });
+
+  describe('server software a Target announced', () => {
+    const nvd = (id: string, severity: 'Critical' | 'High', knownExploitedSince?: string) => ({
+      summary: `Description of ${id}.`,
+      severity,
+      identifiers: [id],
+      references: [`https://nvd.nist.gov/vuln/detail/${id}`],
+      range: null,
+      ...(knownExploitedSince === undefined ? {} : { knownExploitedSince }),
+    });
+    const apache: ComponentFinding = {
+      kind: 'component',
+      component: 'Apache HTTP Server',
+      version: '2.4.41',
+      severity: 'Critical',
+      confidence: 'Unconfirmed',
+      advisories: [nvd('CVE-2021-41773', 'High', '2021-11-03'), nvd('CVE-2021-44790', 'Critical')],
+      sightings: [{ pageAddress: 'https://example.com/', evidence: ['Server: Apache/2.4.41 (Ubuntu)'] }],
+    };
+    const software = (distribution: string | null) => ({
+      product: 'Apache HTTP Server',
+      version: '2.4.41',
+      distribution,
+      lookup: 'advisories' as const,
+      lookedUpAt: '2026-11-14T12:00:00.000Z',
+    });
+    const text = textOf(buildResult({ findings: [apache], serverSoftware: [software('Ubuntu')] }));
+
+    it('is labelled Unconfirmed', () => {
+      expect(text).toContain('Apache HTTP Server 2.4.41 Critical Unconfirmed Component');
+    });
+
+    it('explains in plain words why it is Unconfirmed', () => {
+      expect(text).toContain(
+        'This rests on a version the Target reported about itself in a response header. The scan did not see the software: the version may be patched, incomplete or false, and many Advisories apply only when a particular module is enabled.'
+      );
+    });
+
+    it('adds the distribution caveat when the banner names one', () => {
+      expect(text).toContain(
+        'The banner names Ubuntu. Distributions fix vulnerabilities in their packages without changing this version number, so some or all of these may already be fixed.'
+      );
+    });
+
+    it('leaves the distribution caveat out when the banner names none', () => {
+      expect(textOf(buildResult({ findings: [apache], serverSoftware: [software(null)] }))).not.toContain(
+        'Distributions fix vulnerabilities'
+      );
+    });
+
+    it('lists an Advisory known to be exploited first, and says so', () => {
+      expect(text).toEqual(
+        expect.stringMatching(/CVE-2021-41773.*Known to be exploited since 2021-11-03.*CVE-2021-44790/)
+      );
+    });
+
+    it('claims no fixing version, because NVD gave none', () => {
+      expect(text).not.toMatch(/Fixed in|or later/);
+    });
+
+    it('says to check the installed package before acting', () => {
+      expect(text).toContain(
+        'What to do: Check the installed Apache HTTP Server package against these Advisories, and update it if it is unpatched.'
+      );
+    });
+
+    it('shows the first 20 Advisories of a long list and counts the rest', () => {
+      const many = {
+        ...apache,
+        advisories: Array.from({ length: 102 }, (_unused, index) => nvd(`CVE-2020-${1000 + index}`, 'High')),
+      };
+      const longText = textOf(buildResult({ findings: [many], serverSoftware: [software(null)] }));
+
+      expect([longText.includes('CVE-2020-1019'), longText.includes('CVE-2020-1020')]).toEqual([true, false]);
+      expect(longText).toContain('102 published Advisories name this version of Apache HTTP Server.');
+      expect(longText).toContain('The 20 listed first are shown; 82 more are not listed here.');
     });
   });
 
@@ -384,6 +463,45 @@ describe('renderReport', () => {
 
     it('says nothing about script files when all were looked inside', () => {
       expect(textOf(buildResult())).not.toContain('too large or too slow');
+    });
+
+    describe('server software', () => {
+      const record = (lookup: 'advisories' | 'none' | 'unavailable' | 'not-known', product = 'nginx') => ({
+        product,
+        version: '1.18.0',
+        distribution: null,
+        lookup,
+        lookedUpAt: lookup === 'advisories' || lookup === 'none' ? '2026-11-14T12:00:00.000Z' : null,
+      });
+
+      it('says nothing when the Target announced none', () => {
+        expect(textOf(buildResult())).not.toMatch(/Server software|NVD/);
+      });
+
+      it.each([
+        ['advisories', 'nginx 1.18.0: Advisories found in the NVD on 2026-11-14.'],
+        ['none', 'nginx 1.18.0: the NVD listed no Advisories for this version on 2026-11-14.'],
+        ['unavailable', 'nginx 1.18.0: the NVD could not be reached, so this version was not checked.'],
+        ['not-known', 'nginx 1.18.0: not checked, because the scanner has no NVD name for this product.'],
+      ] as const)('says what happened when the lookup ended as %s', (lookup, sentence) => {
+        expect(textOf(buildResult({ serverSoftware: [record(lookup)] }))).toContain(sentence);
+      });
+
+      it('carries the notice NVD asks for whenever the NVD was asked', () => {
+        expect(textOf(buildResult({ serverSoftware: [record('none')] }))).toContain(
+          'This product uses data from the NVD API but is not endorsed or certified by the NVD.'
+        );
+      });
+
+      it('says what an NVD lookup cannot return', () => {
+        expect(textOf(buildResult({ serverSoftware: [record('none')] }))).toContain(
+          'An Advisory the NVD has not yet analysed cannot be found this way.'
+        );
+      });
+
+      it('leaves the NVD notice out when the NVD was never asked', () => {
+        expect(textOf(buildResult({ serverSoftware: [record('not-known')] }))).not.toContain('NVD API');
+      });
     });
 
     it('lists the Checks the scan ran', () => {

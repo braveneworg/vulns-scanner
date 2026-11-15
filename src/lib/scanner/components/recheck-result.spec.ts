@@ -68,6 +68,7 @@ const savedResult: ScanResult = {
   advisoriesAsOf: '2026-11-11T21:21:53Z',
   advisoriesRecheckedAt: null,
   unexaminedScriptCount: 0,
+  serverSoftware: [],
   detectedComponents: [
     { name: 'jquery', version: '3.4.1', sightings: SIGHTINGS },
     { name: 'vue', version: '3.4.0', sightings: [] },
@@ -108,6 +109,13 @@ describe('recheckResult', () => {
     const { findings } = recheckResult(savedResult, advisorySet([]), NOW);
 
     expect(findings).toEqual([weakness]);
+  });
+
+  it('keeps an Unconfirmed server-software Finding, which only a new lookup could change', () => {
+    const server: Finding = { ...staleComponent, component: 'nginx', version: '1.18.0', confidence: 'Unconfirmed' };
+    const { findings } = recheckResult({ ...savedResult, findings: [server] }, advisorySet([]), NOW);
+
+    expect(findings).toEqual([server]);
   });
 
   it('orders the re-checked Findings most serious first', () => {

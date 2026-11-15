@@ -23,12 +23,13 @@ const weaknessSchema = z.object({
   sightings: sightingsSchema,
 });
 
-const advisorySchema = z.object({
+export const advisorySchema = z.object({
   summary: z.string(),
   severity: z.enum(SEVERITIES),
   identifiers: z.array(z.string()),
   references: z.array(z.string()),
-  range: z.object({ atOrAbove: z.string().optional(), below: z.string() }),
+  range: z.object({ atOrAbove: z.string().optional(), below: z.string() }).nullable(),
+  knownExploitedSince: z.string().optional(),
 });
 
 const componentSchema = z.object({
@@ -63,6 +64,15 @@ export const scanResultSchema: z.ZodType<ScanResult> = z.object({
   advisoriesAsOf: z.string().nullable(),
   advisoriesRecheckedAt: z.string().nullable(),
   unexaminedScriptCount: z.number().int().nonnegative(),
+  serverSoftware: z.array(
+    z.object({
+      product: z.string(),
+      version: z.string(),
+      distribution: z.string().nullable(),
+      lookup: z.enum(['advisories', 'none', 'unavailable', 'not-known']),
+      lookedUpAt: z.string().nullable(),
+    })
+  ),
   detectedComponents: z.array(z.object({ name: z.string(), version: z.string(), sightings: sightingsSchema })),
   checksPerformed: z.array(z.string()),
 });

@@ -13,6 +13,7 @@ import { contentPatternsOf, runtimeExpressionsOf } from '@/lib/scanner/component
 import { renderReport } from '@/lib/scanner/report/render-report';
 import type { Outcome } from '@/lib/scanner/types/Outcome';
 import { beginScan, endScan, type ScanHandle } from '@/lib/services/ActiveScanService';
+import { createNvdService } from '@/lib/services/NvdService';
 import { runScan } from '@/lib/services/ScanService';
 import { type EntryAddresses, parseEnteredAddress } from '@/lib/validation/entered-address';
 
@@ -36,6 +37,16 @@ const MESSAGES = {
 
 const startScanSchema = z.object({ enteredAddress: z.string() });
 
+/**
+ * An NVD API key is optional: it only raises the rate limit, and a scan must
+ * work without one. When set it is a secret, so it lives in the environment.
+ */
+const nvdApiKey = (): string | undefined => {
+  const key = process.env.NVD_API_KEY?.trim();
+
+  return key === undefined || key === '' ? undefined : key;
+};
+
 const scanAndSave = async (entry: EntryAddresses, { signal, reportProgress }: ScanHandle): Promise<StartedScan> => {
   // Read first: a scan that cannot match components should fail before a browser is started.
   const advisories = await loadAdvisorySet();
@@ -50,7 +61,14 @@ const scanAndSave = async (entry: EntryAddresses, { signal, reportProgress }: Sc
   signal.addEventListener('abort', stopBrowser, { once: true });
 
   try {
-    const result = await runScan({ entry, browser: session, advisories, signal, onProgress: reportProgress });
+    const result = await runScan({
+      entry,
+      browser: session,
+      advisories,
+      lookupServerAdvisories: createNvdService({ apiKey: nvdApiKey() }).lookup,
+      signal,
+      onProgress: reportProgress,
+    });
     const reportId = await createReportRepository().save(result, renderReport(result));
 
     return { reportId, outcome: result.outcome, findingCount: result.findings.length };
