@@ -1,4 +1,4 @@
-import { buildObservation, findingNames, headersWith } from '@/lib/scanner/checks/observation-fixture';
+import { buildObservation, findingNames, headersWith } from '@/lib/scanner/test-utils/observation-fixture';
 import type { Advisory } from '@/lib/scanner/types/AdvisorySet';
 import type { ScanResult } from '@/lib/scanner/types/ScanResult';
 import type { ServerAdvisoryLookup, ServerLookup } from '@/lib/scanner/types/ServerLookup';

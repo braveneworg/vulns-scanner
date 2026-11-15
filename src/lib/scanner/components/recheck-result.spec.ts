@@ -1,4 +1,4 @@
-import { findingNames } from '@/lib/scanner/checks/observation-fixture';
+import { findingNames } from '@/lib/scanner/test-utils/observation-fixture';
 import type { Advisory, AdvisorySet } from '@/lib/scanner/types/AdvisorySet';
 import type { Finding } from '@/lib/scanner/types/Finding';
 import type { ScanResult } from '@/lib/scanner/types/ScanResult';

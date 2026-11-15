@@ -1,4 +1,4 @@
-import { buildObservation } from '@/lib/scanner/checks/observation-fixture';
+import { buildObservation } from '@/lib/scanner/test-utils/observation-fixture';
 import type { Library } from '@/lib/scanner/types/AdvisorySet';
 
 import { componentFindings, contentPatternsOf, detectComponents, runtimeExpressionsOf } from './detect-components';

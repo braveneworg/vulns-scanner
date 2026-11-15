@@ -1,4 +1,5 @@
-import { buildObservation, headersWith } from './checks/observation-fixture';
+import { buildObservation, headersWith } from '@/lib/scanner/test-utils/observation-fixture';
+
 import { detectBlock } from './detect-block';
 
 describe('detectBlock', () => {
