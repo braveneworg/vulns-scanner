@@ -38,7 +38,7 @@ const PASSWORD_SELECTOR = 'input[type="password" i]';
 const MAX_RUNTIME_VALUE_LENGTH = 64;
 const MAX_VISIBLE_TEXT_LENGTH = 100_000;
 const VISIBLE_TEXT_TIMEOUT_MS = 2000;
-const NO_RESPONSE: LoadFailure = { kind: 'unreachable', reason: 'The page could not be loaded.' };
+const NO_RESPONSE: Unreachable = { kind: 'unreachable', reason: 'The page could not be loaded.' };
 
 export interface BrowserSession extends ScanBrowser {
   close: () => Promise<void>;
@@ -56,11 +56,17 @@ export interface BrowserSessionOptions {
 /** What the browser saw of a page, before the session adds what it knows about the certificate. */
 type PageRecord = Omit<Observation, 'certificateProblem' | 'httpsUnavailable'>;
 
-interface DistrustedCertificate {
-  /** The origin whose certificate the browser rejected. */
-  origin: string;
+/** A navigation the browser abandoned because it distrusted a certificate. */
+interface CertificateFailure {
+  kind: 'certificate';
   problem: string;
+  /** The address whose certificate was rejected: the one asked for, or one it redirected to. */
+  failedAddress: string;
 }
+
+type Unreachable = Exclude<LoadFailure, { kind: 'certificate' }>;
+
+type RecordFailure = Unreachable | CertificateFailure;
 
 interface RecordOptions extends ScriptPatterns {
   context: BrowserContext;
@@ -70,10 +76,11 @@ interface RecordOptions extends ScriptPatterns {
   examinedScripts: Map<string, ScriptExamination>;
 }
 
-/**
- * One context for the whole scan, so cookies carry from page to page as they
- * would for a visitor. No downloads, no service workers.
- */
+type SessionPatterns = Omit<RecordOptions, 'context' | 'address'>;
+
+const originOf = (address: string): string => new URL(address).origin;
+
+/** No downloads, no service workers. Certificates are validated unless the scan has to continue past one. */
 const openContext = (browser: Browser, ignoreHTTPSErrors: boolean): Promise<BrowserContext> =>
   browser.newContext({ ignoreHTTPSErrors, acceptDownloads: false, serviceWorkers: 'block' });
 
@@ -155,9 +162,33 @@ const readMarkup = async (page: Page): Promise<PageMarkup> => {
   };
 };
 
-const recordPage = async (options: RecordOptions): Promise<PageRecord | LoadFailure> => {
+/**
+ * Notes the address of the navigation the browser gave up on. The error the
+ * browser throws names only the address that was asked for; when a redirect
+ * led to the certificate that failed, this is the only place its address shows.
+ */
+const watchFailedNavigation = (page: Page): { address: string | null } => {
+  const failed: { address: string | null } = { address: null };
+
+  page.on('requestfailed', (request) => {
+    if (request.isNavigationRequest()) {
+      failed.address = request.url();
+    }
+  });
+
+  return failed;
+};
+
+const describeRecordFailure = (error: unknown, failedAddress: string): RecordFailure => {
+  const failure = describeLoadFailure(error);
+
+  return failure.kind === 'certificate' ? { ...failure, failedAddress } : failure;
+};
+
+const recordPage = async (options: RecordOptions): Promise<PageRecord | RecordFailure> => {
   const { context, address, runtimeExpressions } = options;
   const page = await context.newPage();
+  const failedNavigation = watchFailedNavigation(page);
 
   try {
     const scriptResponses = watchScripts(page, options);
@@ -178,13 +209,85 @@ const recordPage = async (options: RecordOptions): Promise<PageRecord | LoadFail
       plainHttp: 'not-checked',
     };
   } catch (error) {
-    return describeLoadFailure(error);
+    return describeRecordFailure(error, failedNavigation.address ?? address);
   } finally {
     await page.close();
   }
 };
 
-const isFailure = (record: PageRecord | LoadFailure): record is LoadFailure => 'kind' in record;
+const isFailure = <Failure extends RecordFailure>(record: PageRecord | Failure): record is Failure => 'kind' in record;
+
+/**
+ * The scan's browsing contexts. Every page loads in one that validates
+ * certificates, so cookies carry from page to page as they would for a
+ * visitor. A second, which accepts any certificate, is opened only when a
+ * certificate fails and is used only for pages of the origins that failed:
+ * the browser can be told to accept certificates for a whole context, not for
+ * one origin. Inside such a page, a script from a third origin with a bad
+ * certificate loads where a visitor's browser would have blocked it.
+ */
+interface ScanContexts {
+  /** The context a page at this address loads in. */
+  contextFor: (address: string) => Promise<BrowserContext>;
+  /** Records that an origin's certificate failed and returns the context that accepts it. */
+  distrust: (failure: CertificateFailure) => Promise<BrowserContext>;
+  /** Copies the cookies of the context that accepts any certificate back to the one that validates. */
+  returnCookies: () => Promise<void>;
+  /** Why the browser distrusted the certificate of the origin a page ended up on, or null. */
+  problemAt: (pageAddress: string) => string | null;
+}
+
+const openScanContexts = async (browser: Browser): Promise<ScanContexts> => {
+  const strict = await openContext(browser, false);
+  const distrusted = new Map<string, string>();
+  let lenient: BrowserContext | null = null;
+
+  const openLenient = async (): Promise<BrowserContext> => {
+    lenient ??= await openContext(browser, true);
+
+    return lenient;
+  };
+
+  return {
+    contextFor: (address) => (distrusted.has(originOf(address)) ? openLenient() : Promise.resolve(strict)),
+    distrust: async ({ failedAddress, problem }) => {
+      const accepting = await openLenient();
+
+      distrusted.set(originOf(failedAddress), problem);
+      await accepting.addCookies(await strict.cookies());
+
+      return accepting;
+    },
+    returnCookies: async () => {
+      const accepting = await openLenient();
+
+      await strict.addCookies(await accepting.cookies());
+    },
+    problemAt: (pageAddress) => distrusted.get(originOf(pageAddress)) ?? null,
+  };
+};
+
+/**
+ * The scan continues past a certificate problem and reports it as a Finding.
+ * It continues from the address whose certificate failed, as a visitor who
+ * chose to proceed would. That attempt died in the TLS handshake, before any
+ * request was sent, so loading it is not a retry of a refused request.
+ */
+const loadPastCertificate = async (
+  contexts: ScanContexts,
+  failure: CertificateFailure,
+  patterns: SessionPatterns
+): Promise<PageRecord | Unreachable> => {
+  const context = await contexts.distrust(failure);
+  const pageRecord = await recordPage({ ...patterns, context, address: failure.failedAddress });
+
+  await contexts.returnCookies();
+
+  // Rejected even by the context that accepts any certificate: there is no page to examine.
+  return isFailure(pageRecord) && pageRecord.kind === 'certificate'
+    ? { kind: 'unreachable', reason: pageRecord.problem }
+    : pageRecord;
+};
 
 const readRobots = async (context: BrowserContext, target: string): Promise<RobotsFile> => {
   try {
@@ -250,56 +353,34 @@ export const openBrowserSession = async ({
   secretPatterns = [],
 }: BrowserSessionOptions = {}): Promise<BrowserSession> => {
   const browser = await chromium.launch({ headless: true });
-  const examinedScripts = new Map<string, ScriptExamination>();
-  let context = await openContext(browser, false);
-  let distrusted: DistrustedCertificate | null = null;
+  const contexts = await openScanContexts(browser);
+  const patterns: SessionPatterns = {
+    runtimeExpressions,
+    contentPatterns,
+    secretPatterns,
+    examinedScripts: new Map<string, ScriptExamination>(),
+  };
 
-  const record = (address: string): Promise<PageRecord | LoadFailure> =>
-    recordPage({ context, address, runtimeExpressions, contentPatterns, secretPatterns, examinedScripts });
+  const toLoad = (pageRecord: PageRecord | Unreachable): PageLoad => {
+    if (isFailure(pageRecord)) {
+      return pageRecord;
+    }
 
-  const toLoad = (pageRecord: PageRecord): PageLoad => {
-    const certificateProblem =
-      distrusted !== null && new URL(pageRecord.pageAddress).origin === distrusted.origin ? distrusted.problem : null;
+    const certificateProblem = contexts.problemAt(pageRecord.pageAddress);
 
     return { kind: 'loaded', observation: { ...pageRecord, certificateProblem, httpsUnavailable: false } };
   };
 
-  /**
-   * The scan continues past a certificate problem and reports it as a Finding.
-   * The first attempt failed in the TLS handshake, before any request was
-   * sent, so loading again is not a retry of a refused request.
-   */
-  const loadPastCertificate = async (address: string, problem: string): Promise<PageLoad> => {
-    await context.close();
-    context = await openContext(browser, true);
-
-    const pageRecord = await record(address);
-
-    if (isFailure(pageRecord)) {
-      return {
-        kind: 'unreachable',
-        reason: pageRecord.kind === 'certificate' ? pageRecord.problem : pageRecord.reason,
-      };
-    }
-
-    // Redirects may have led elsewhere; the certificate that failed belongs to where the page ended up.
-    distrusted = { origin: new URL(pageRecord.pageAddress).origin, problem };
-
-    return toLoad(pageRecord);
-  };
-
   return {
     loadPage: async (address) => {
-      const pageRecord = await record(address);
+      const pageRecord = await recordPage({ ...patterns, context: await contexts.contextFor(address), address });
 
-      if (!isFailure(pageRecord)) {
-        return toLoad(pageRecord);
-      }
-
-      return pageRecord.kind === 'certificate' ? loadPastCertificate(address, pageRecord.problem) : pageRecord;
+      return isFailure(pageRecord) && pageRecord.kind === 'certificate'
+        ? toLoad(await loadPastCertificate(contexts, pageRecord, patterns))
+        : toLoad(pageRecord);
     },
-    readRobotsFile: (target) => readRobots(context, target),
-    checkPlainHttp: (target) => askOverPlainHttp(context, target),
+    readRobotsFile: async (target) => readRobots(await contexts.contextFor(target), target),
+    checkPlainHttp: async (target) => askOverPlainHttp(await contexts.contextFor(target), target),
     close: () => browser.close(),
   };
 };

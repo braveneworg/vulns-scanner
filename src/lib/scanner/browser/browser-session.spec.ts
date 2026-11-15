@@ -47,12 +47,22 @@ const resource = (address: string, body: string | Error, resourceType = 'script'
 
 type PageFunction = (argument: unknown) => unknown;
 
-const buildPage = (resources: FakeResource[] = []) => ({
+interface FakeFailedRequest {
+  url: () => string;
+  isNavigationRequest: () => boolean;
+}
+
+const failedRequest = (address: string, isNavigation = true): FakeFailedRequest => ({
+  url: () => address,
+  isNavigationRequest: () => isNavigation,
+});
+
+const buildPage = (resources: FakeResource[] = [], failedRequests: FakeFailedRequest[] = []) => ({
   goto: vi.fn().mockResolvedValue(fakeResponse),
   close: vi.fn().mockResolvedValue(undefined),
-  // Hands over the page's network responses as soon as something listens for them.
-  on: vi.fn((_event: string, listener: (response: FakeResource) => void) => {
-    resources.forEach(listener);
+  // Hands over what the page's network did as soon as something listens for it.
+  on: vi.fn((event: string, listener: (subject: FakeResource | FakeFailedRequest) => void) => {
+    (event === 'requestfailed' ? failedRequests : resources).forEach(listener);
   }),
   // Stands in for the page. A function is run with its argument, as the browser would run it;
   // a string is answered by which known expression it contains.
@@ -84,20 +94,37 @@ const buildPage = (resources: FakeResource[] = []) => ({
 
 type FakePage = ReturnType<typeof buildPage>;
 
+/** How many times something started listening for the page's responses, which is how script files are read. */
+const responseListeners = (page: FakePage): number =>
+  page.on.mock.calls.filter(([event]) => event === 'response').length;
+
+interface FakeContext {
+  options: ContextOptions;
+  newPage: ReturnType<typeof vi.fn>;
+  close: ReturnType<typeof vi.fn>;
+  cookies: ReturnType<typeof vi.fn>;
+  addCookies: ReturnType<typeof vi.fn>;
+  request: { get: ReturnType<typeof vi.fn> };
+}
+
 const netError = (code: string): Error => new Error(`page.goto: net::${code} at https://example.com/`);
 
 /** Wires a fake browser whose every context serves the given page. */
 const launchWith = (page: FakePage = buildPage()) => {
   const robotsGet = vi.fn();
-  const contexts: { close: ReturnType<typeof vi.fn>; options: ContextOptions }[] = [];
+  const contexts: FakeContext[] = [];
   const newContext = vi.fn((options: ContextOptions) => {
-    const context = {
+    const context: FakeContext = {
+      options,
       newPage: vi.fn().mockResolvedValue(page),
       close: vi.fn().mockResolvedValue(undefined),
-      request: { get: robotsGet },
+      // Each context keeps its own cookies; they are named after it so a test can tell them apart.
+      cookies: vi.fn().mockResolvedValue([{ name: options.ignoreHTTPSErrors ? 'lenient' : 'strict' }]),
+      addCookies: vi.fn().mockResolvedValue(undefined),
+      request: { get: vi.fn((...request: unknown[]) => robotsGet(...request)) },
     };
 
-    contexts.push({ close: context.close, options });
+    contexts.push(context);
 
     return Promise.resolve(context);
   });
@@ -380,7 +407,7 @@ describe('openBrowserSession', () => {
 
       await loadPage('https://example.com/');
 
-      expect([page.on.mock.calls.length, page.evaluate.mock.calls.length]).toEqual([0, 0]);
+      expect([responseListeners(page), page.evaluate.mock.calls.length]).toEqual([0, 0]);
     });
   });
 
@@ -511,7 +538,7 @@ describe('openBrowserSession', () => {
 
       await loadPage('https://example.com/');
 
-      expect(page.on).toHaveBeenCalledOnce();
+      expect(responseListeners(page)).toBe(1);
     });
   });
 
@@ -590,13 +617,16 @@ describe('openBrowserSession', () => {
   });
 
   describe('loading a page with a certificate problem', () => {
-    const buildDistrustedPage = (): FakePage => {
-      const page = buildPage();
+    /** A page whose first navigation dies in the handshake with the given address. */
+    const buildDistrustedPage = (failedAddress = 'https://www.example.com/'): FakePage => {
+      const page = buildPage([], [failedRequest(failedAddress)]);
 
       page.goto.mockRejectedValueOnce(netError('ERR_CERT_DATE_INVALID'));
 
       return page;
     };
+
+    const PROBLEM = 'The certificate has expired or is not yet valid.';
 
     it('continues past it and records the problem on the Observation', async () => {
       launchWith(buildDistrustedPage());
@@ -608,16 +638,123 @@ describe('openBrowserSession', () => {
       });
     });
 
-    it('replaces the browsing context with one that accepts the certificate', async () => {
+    it('opens a second browsing context that accepts the certificate, and keeps the first', async () => {
       const { contexts } = launchWith(buildDistrustedPage());
       const { loadPage } = await openBrowserSession();
 
       await loadPage('https://www.example.com/');
 
       expect(contexts.map(({ options, close }) => [options.ignoreHTTPSErrors, close.mock.calls.length])).toEqual([
-        [false, 1],
+        [false, 0],
         [true, 0],
       ]);
+    });
+
+    it('opens that second context once, however many pages need it', async () => {
+      const { contexts } = launchWith(buildDistrustedPage());
+      const { loadPage } = await openBrowserSession();
+
+      await loadPage('https://www.example.com/');
+      await loadPage('https://www.example.com/about');
+
+      expect(contexts).toHaveLength(2);
+    });
+
+    it('loads later pages of the distrusted origin straight in the context that accepts it', async () => {
+      const { contexts } = launchWith(buildDistrustedPage());
+      const { loadPage } = await openBrowserSession();
+
+      await loadPage('https://www.example.com/');
+      await loadPage('https://www.example.com/about');
+
+      expect(contexts.map(({ newPage }) => newPage.mock.calls.length)).toEqual([1, 2]);
+    });
+
+    it('goes on validating certificates for pages of every other origin', async () => {
+      const { contexts } = launchWith(buildDistrustedPage('https://old.example/'));
+      const { loadPage } = await openBrowserSession();
+
+      await loadPage('https://old.example/');
+      await loadPage('https://www.example.com/about');
+
+      expect(contexts.map(({ newPage }) => newPage.mock.calls.length)).toEqual([2, 1]);
+    });
+
+    it('pins the problem to the origin whose certificate failed, not to where the page ended up', async () => {
+      // old.example has the bad certificate and redirects to www.example.com, which the fake page answers as.
+      launchWith(buildDistrustedPage('https://old.example/'));
+      const { loadPage } = await openBrowserSession();
+
+      await expect(loadPage('https://old.example/')).resolves.toMatchObject({
+        observation: { pageAddress: 'https://www.example.com/home', certificateProblem: null },
+      });
+    });
+
+    it('records the problem on a page that does end up on the origin whose certificate failed', async () => {
+      const page = buildDistrustedPage('https://old.example/');
+
+      launchWith(page);
+      const { loadPage } = await openBrowserSession();
+
+      await loadPage('https://old.example/');
+      page.goto.mockResolvedValue({ ...fakeResponse, url: () => 'https://old.example/legacy' });
+
+      await expect(loadPage('https://old.example/legacy')).resolves.toMatchObject({
+        observation: { certificateProblem: PROBLEM },
+      });
+    });
+
+    it('finds the failed certificate behind a redirect, and continues from there as a visitor would', async () => {
+      const page = buildDistrustedPage('https://old.example/landing');
+
+      launchWith(page);
+      const { loadPage } = await openBrowserSession();
+
+      await loadPage('https://www.example.com/go');
+
+      expect(page.goto.mock.calls.map(([address]) => address)).toEqual([
+        'https://www.example.com/go',
+        'https://old.example/landing',
+      ]);
+    });
+
+    it('ignores a failed request that was not a navigation when looking for the certificate', async () => {
+      const page = buildPage([], [failedRequest('https://cdn.example.net/app.js', false)]);
+
+      page.goto.mockRejectedValueOnce(netError('ERR_CERT_DATE_INVALID'));
+      launchWith(page);
+      const { loadPage } = await openBrowserSession();
+
+      await loadPage('https://www.example.com/');
+
+      expect(page.goto.mock.calls.map(([address]) => address)).toEqual([
+        'https://www.example.com/',
+        'https://www.example.com/',
+      ]);
+    });
+
+    it('carries cookies into the second context and back, so they follow the visitor', async () => {
+      const { contexts } = launchWith(buildDistrustedPage());
+      const { loadPage } = await openBrowserSession();
+
+      await loadPage('https://www.example.com/');
+
+      expect(contexts.map(({ addCookies }) => addCookies.mock.calls)).toEqual([
+        [[[{ name: 'lenient' }]]],
+        [[[{ name: 'strict' }]]],
+      ]);
+    });
+
+    it('reads robots.txt of a distrusted Target in the context that accepts its certificate', async () => {
+      const { contexts, robotsGet } = launchWith(buildDistrustedPage());
+
+      robotsGet.mockResolvedValue({ status: () => 404 });
+      const { loadPage, readRobotsFile } = await openBrowserSession();
+
+      await loadPage('https://www.example.com/');
+      await readRobotsFile('https://www.example.com');
+
+      expect(contexts.map(({ request }) => request.get.mock.calls.length)).toEqual([0, 1]);
     });
 
     it('records the problem on later pages of the same origin too', async () => {
