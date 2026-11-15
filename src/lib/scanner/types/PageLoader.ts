@@ -1,4 +1,4 @@
-import type { Observation } from './Observation';
+import type { Observation, PlainHttpBehaviour } from './Observation';
 
 export type PageLoad = { kind: 'loaded'; observation: Observation } | { kind: 'unreachable'; reason: string };
 
@@ -25,4 +25,6 @@ export interface ScanBrowser {
   loadPage: PageLoader;
   /** The single permitted request to a path nothing linked to (ADR 0001). */
   readRobotsFile: (target: string) => Promise<RobotsFile>;
+  /** Whether a plain-HTTP request for the Target's front page is sent on to HTTPS. */
+  checkPlainHttp: (target: string) => Promise<PlainHttpBehaviour>;
 }

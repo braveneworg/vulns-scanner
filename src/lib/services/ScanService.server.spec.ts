@@ -29,6 +29,7 @@ const scan = (banner: string, lookupServerAdvisories?: ServerAdvisoryLookup): Pr
           observation: buildObservation({ headers: headersWith({ Server: banner }) }),
         }),
       readRobotsFile: () => Promise.resolve({ status: 'missing' }),
+      checkPlainHttp: () => Promise.resolve('not-checked'),
     },
     lookupServerAdvisories,
     pause: () => Promise.resolve(),

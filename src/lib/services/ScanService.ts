@@ -8,7 +8,7 @@ import { detectBlock } from '@/lib/scanner/detect-block';
 import { mostSeriousFirst } from '@/lib/scanner/most-serious-first';
 import { examineServerSoftware } from '@/lib/scanner/server/examine-server-software';
 import type { AdvisorySet, Library } from '@/lib/scanner/types/AdvisorySet';
-import type { Observation } from '@/lib/scanner/types/Observation';
+import type { Observation, PlainHttpBehaviour } from '@/lib/scanner/types/Observation';
 import type { Outcome } from '@/lib/scanner/types/Outcome';
 import type { PageLoad, PageLoader, RobotsFile, ScanBrowser } from '@/lib/scanner/types/PageLoader';
 import type { ScanResult } from '@/lib/scanner/types/ScanResult';
@@ -265,7 +265,9 @@ const examineTarget = async (
   // The entry page is always scanned because the user asked for it directly;
   // robots.txt governs only the links followed from it.
   const robots = await scan.browser.readRobotsFile(target);
-  const crawl = await crawlFrom(startCrawlContext(entryObservation, robots, scan.entry), scan);
+  // Asked once, about the Target's front page, and recorded on the entry page. Not knowing is not a Weakness.
+  const plainHttp = await scan.browser.checkPlainHttp(target).catch((): PlainHttpBehaviour => 'unknown');
+  const crawl = await crawlFrom(startCrawlContext({ ...entryObservation, plainHttp }, robots, scan.entry), scan);
   const components = detectComponents(crawl.observations, scan.libraries);
   const server = await examineServerSoftware(crawl.observations, scan.lookupServerAdvisories);
 

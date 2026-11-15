@@ -2,10 +2,17 @@ import 'server-only';
 
 import { type Browser, type BrowserContext, chromium, type Page, type Response } from 'playwright-core';
 
-import type { ContentMatch, Observation, RuntimeValue } from '@/lib/scanner/types/Observation';
+import type { Observation, PlainHttpBehaviour, RuntimeValue } from '@/lib/scanner/types/Observation';
 import type { PageLoad, RobotsFile, ScanBrowser } from '@/lib/scanner/types/PageLoader';
 
 import { describeLoadFailure, type LoadFailure } from './load-failure';
+import {
+  examineScripts,
+  hasScriptPatterns,
+  type ScriptExamination,
+  type ScriptPatterns,
+  type SecretPattern,
+} from './script-examination';
 
 /**
  * The only module that touches the headless browser (ADR 0003). Its job is to
@@ -15,21 +22,21 @@ import { describeLoadFailure, type LoadFailure } from './load-failure';
  */
 
 const NAVIGATION_TIMEOUT_MS = 30_000;
-const ROBOTS_TIMEOUT_MS = 15_000;
+/** For the two requests made outside a page: robots.txt and the plain-HTTP question. */
+const REQUEST_TIMEOUT_MS = 15_000;
 const ROBOTS_MAX_REDIRECTS = 5;
 /** RFC 9309 lets a crawler stop reading robots.txt at 500 KiB. */
 const ROBOTS_MAX_LENGTH = 512_000;
 const META_POLICY_SELECTOR = 'meta[http-equiv="Content-Security-Policy" i]';
 const LINK_SELECTOR = 'a[href]';
 const SCRIPT_SELECTOR = 'script[src]';
+const SCRIPT_WITHOUT_INTEGRITY_SELECTOR = 'script[src]:not([integrity])';
+const FORM_SELECTOR = 'form';
+const PASSWORD_SELECTOR = 'input[type="password" i]';
 /** Longer than any real version; keeps a hostile page from handing back megabytes. */
 const MAX_RUNTIME_VALUE_LENGTH = 64;
-const MAX_SCRIPT_LENGTH = 5_000_000;
-/**
- * Ordinary script files take a fraction of a second to match. A file written
- * to make one pattern backtrack was measured at over three minutes.
- */
-const CONTENT_MATCH_TIMEOUT_MS = 3000;
+const MAX_VISIBLE_TEXT_LENGTH = 100_000;
+const VISIBLE_TEXT_TIMEOUT_MS = 2000;
 const NO_RESPONSE: LoadFailure = { kind: 'unreachable', reason: 'The page could not be loaded.' };
 
 export interface BrowserSession extends ScanBrowser {
@@ -41,15 +48,12 @@ export interface BrowserSessionOptions {
   runtimeExpressions?: string[];
   /** Regular-expression sources to look for inside the script files a page loads. */
   contentPatterns?: string[];
+  /** Kinds of secret to look for inside those script files. */
+  secretPatterns?: SecretPattern[];
 }
 
 /** What the browser saw of a page, before the session adds what it knows about the certificate. */
 type PageRecord = Omit<Observation, 'certificateProblem' | 'httpsUnavailable'>;
-
-type PatternHit = Omit<ContentMatch, 'scriptAddress'>;
-
-/** What looking inside one script file found, or null when it could not be looked inside. */
-type ScriptExamination = PatternHit[] | null;
 
 interface DistrustedCertificate {
   /** The origin whose certificate the browser rejected. */
@@ -57,11 +61,10 @@ interface DistrustedCertificate {
   problem: string;
 }
 
-interface RecordOptions {
+interface RecordOptions extends ScriptPatterns {
   context: BrowserContext;
   address: string;
   runtimeExpressions: string[];
-  contentPatterns: string[];
   /** Script files already looked inside during this scan, by address. */
   examinedScripts: Map<string, ScriptExamination>;
 }
@@ -94,90 +97,11 @@ const askPage = async (page: Page, expressions: string[]): Promise<RuntimeValue[
   });
 };
 
-/**
- * Runs inside a browser page, not in this process, so it must stand alone: no
- * imports, no outer variables. A pattern that does not compile is skipped.
- */
-const findPatterns = ({ text, patterns }: { text: string; patterns: string[] }): PatternHit[] =>
-  patterns.flatMap((pattern) => {
-    try {
-      const version = new RegExp(pattern).exec(text)?.[1];
-
-      return version === undefined ? [] : [{ pattern, version: version.slice(0, 64) }];
-    } catch {
-      return [];
-    }
-  });
-
-/**
- * Matches third-party patterns against script text the Target controls,
- * inside a blank page of the browser. Doing it there, and not in this
- * process, is the point: a match that runs away is abandoned by closing the
- * page, and the app — Cancel included — never stops responding.
- */
-const matchInSandbox = async (
-  context: BrowserContext,
-  text: string,
-  patterns: string[]
-): Promise<ScriptExamination> => {
-  const sandbox = await context.newPage();
-  const timeLimit = Promise.withResolvers<null>();
-  const timer = setTimeout(() => {
-    timeLimit.resolve(null);
-  }, CONTENT_MATCH_TIMEOUT_MS);
-
-  try {
-    return await Promise.race([
-      sandbox.evaluate(findPatterns, { text, patterns }).catch(() => null),
-      timeLimit.promise,
-    ]);
-  } finally {
-    clearTimeout(timer);
-    await sandbox.close();
-  }
-};
-
-const examineScript = async (
-  response: Response,
-  { context, contentPatterns }: RecordOptions
-): Promise<ScriptExamination> => {
-  // The body may be gone (a redirect, an evicted cache entry); that is a script not examined, not a failed scan.
-  const text = await response.text().catch(() => null);
-
-  return text === null || text.length > MAX_SCRIPT_LENGTH ? null : matchInSandbox(context, text, contentPatterns);
-};
-
-/** Looks inside each script file the page loaded, once per scan, one at a time. */
-const examineScripts = async (
-  responses: Response[],
-  options: RecordOptions
-): Promise<Pick<Observation, 'contentMatches' | 'unexaminedScripts'>> => {
-  const contentMatches: ContentMatch[] = [];
-  const unexaminedScripts: string[] = [];
-
-  for (const response of responses) {
-    const scriptAddress = response.url();
-    const examination = options.examinedScripts.has(scriptAddress)
-      ? (options.examinedScripts.get(scriptAddress) ?? null)
-      : await examineScript(response, options);
-
-    options.examinedScripts.set(scriptAddress, examination);
-
-    if (examination === null) {
-      unexaminedScripts.push(scriptAddress);
-    } else {
-      contentMatches.push(...examination.map((hit) => ({ ...hit, scriptAddress })));
-    }
-  }
-
-  return { contentMatches, unexaminedScripts };
-};
-
 /** Collects the script files a page loads, but only when there is something to look for in them. */
-const watchScripts = (page: Page, contentPatterns: string[]): Response[] => {
+const watchScripts = (page: Page, patterns: ScriptPatterns): Response[] => {
   const scriptResponses: Response[] = [];
 
-  if (contentPatterns.length > 0) {
+  if (hasScriptPatterns(patterns)) {
     page.on('response', (response) => {
       if (response.request().resourceType() === 'script') {
         scriptResponses.push(response);
@@ -188,37 +112,69 @@ const watchScripts = (page: Page, contentPatterns: string[]): Response[] => {
   return scriptResponses;
 };
 
+type PageMarkup = Pick<
+  Observation,
+  | 'metaContentSecurityPolicies'
+  | 'links'
+  | 'scriptAddresses'
+  | 'scriptsLackingIntegrity'
+  | 'formActions'
+  | 'hasPasswordField'
+  | 'visibleText'
+>;
+
+/**
+ * Reads what the Checks need from the loaded page. `href`, `src` and `action`
+ * read as properties are the addresses the browser resolved, not the text of
+ * the attributes.
+ */
+const readMarkup = async (page: Page): Promise<PageMarkup> => {
+  const metaTags = await page.locator(META_POLICY_SELECTOR).all();
+  const metaContents = await Promise.all(metaTags.map((metaTag) => metaTag.getAttribute('content')));
+  const sources = (scripts: (SVGElement | HTMLElement)[]): string[] =>
+    scripts.map((script) => (script as HTMLScriptElement).src);
+  // A page with no body, or one still rewriting itself, simply has no text to read.
+  const visibleText = await page
+    .locator('body')
+    .innerText({ timeout: VISIBLE_TEXT_TIMEOUT_MS })
+    .catch(() => '');
+
+  return {
+    metaContentSecurityPolicies: metaContents.filter((content) => content !== null),
+    links: await page
+      .locator(LINK_SELECTOR)
+      .evaluateAll((anchors) => anchors.map((anchor) => (anchor as HTMLAnchorElement).href)),
+    scriptAddresses: await page.locator(SCRIPT_SELECTOR).evaluateAll(sources),
+    scriptsLackingIntegrity: await page.locator(SCRIPT_WITHOUT_INTEGRITY_SELECTOR).evaluateAll(sources),
+    formActions: await page
+      .locator(FORM_SELECTOR)
+      .evaluateAll((forms) => forms.map((form) => (form as HTMLFormElement).action)),
+    hasPasswordField: (await page.locator(PASSWORD_SELECTOR).count()) > 0,
+    visibleText: visibleText.slice(0, MAX_VISIBLE_TEXT_LENGTH),
+  };
+};
+
 const recordPage = async (options: RecordOptions): Promise<PageRecord | LoadFailure> => {
-  const { context, address, runtimeExpressions, contentPatterns } = options;
+  const { context, address, runtimeExpressions } = options;
   const page = await context.newPage();
 
   try {
-    const scriptResponses = watchScripts(page, contentPatterns);
+    const scriptResponses = watchScripts(page, options);
     const response = await page.goto(address, { waitUntil: 'load', timeout: NAVIGATION_TIMEOUT_MS });
 
     if (response === null) {
       return NO_RESPONSE;
     }
 
-    const metaTags = await page.locator(META_POLICY_SELECTOR).all();
-    const metaContents = await Promise.all(metaTags.map((metaTag) => metaTag.getAttribute('content')));
-    // `href` and `src` read as properties are the addresses the browser resolved, not the text of the attributes.
-    const links = await page
-      .locator(LINK_SELECTOR)
-      .evaluateAll((anchors) => anchors.map((anchor) => (anchor as HTMLAnchorElement).href));
-    const scriptAddresses = await page
-      .locator(SCRIPT_SELECTOR)
-      .evaluateAll((scripts) => scripts.map((script) => (script as HTMLScriptElement).src));
-
     return {
       pageAddress: response.url(),
       statusCode: response.status(),
       responseHeaders: await response.headersArray(),
-      metaContentSecurityPolicies: metaContents.filter((content) => content !== null),
-      links,
-      scriptAddresses,
+      ...(await readMarkup(page)),
       runtimeValues: await askPage(page, runtimeExpressions),
       ...(await examineScripts(scriptResponses, options)),
+      // The scan asks this once, for the entry page; see `checkPlainHttp`.
+      plainHttp: 'not-checked',
     };
   } catch (error) {
     return describeLoadFailure(error);
@@ -234,7 +190,7 @@ const readRobots = async (context: BrowserContext, target: string): Promise<Robo
     const response = await context.request.get(`${target}/robots.txt`, {
       failOnStatusCode: false,
       maxRedirects: ROBOTS_MAX_REDIRECTS,
-      timeout: ROBOTS_TIMEOUT_MS,
+      timeout: REQUEST_TIMEOUT_MS,
     });
     const status = response.status();
 
@@ -251,10 +207,43 @@ const readRobots = async (context: BrowserContext, target: string): Promise<Robo
   }
 };
 
+/**
+ * Asks for the Target's front page over plain HTTP, as a visitor who typed the
+ * address without `https://` would, and reports whether the Target sends them
+ * on to HTTPS. Redirects are not followed: the first answer is the answer.
+ */
+const askOverPlainHttp = async (context: BrowserContext, target: string): Promise<PlainHttpBehaviour> => {
+  const { protocol, hostname } = new URL(target);
+
+  if (protocol !== 'https:') {
+    return 'not-checked';
+  }
+
+  try {
+    const response = await context.request.get(`http://${hostname}/`, {
+      failOnStatusCode: false,
+      maxRedirects: 0,
+      timeout: REQUEST_TIMEOUT_MS,
+    });
+    const status = response.status();
+    const location = response.headers().location ?? '';
+
+    if (status >= 300 && status < 400) {
+      return location.toLowerCase().startsWith('https:') ? 'redirects-to-https' : 'served-over-http';
+    }
+
+    return status >= 200 && status < 300 ? 'served-over-http' : 'unknown';
+  } catch {
+    // Nothing listening on port 80 is not a Weakness; it is simply not known.
+    return 'unknown';
+  }
+};
+
 /** Launches the headless browser. The caller must `close()` the session when the scan ends. */
 export const openBrowserSession = async ({
   runtimeExpressions = [],
   contentPatterns = [],
+  secretPatterns = [],
 }: BrowserSessionOptions = {}): Promise<BrowserSession> => {
   const browser = await chromium.launch({ headless: true });
   const examinedScripts = new Map<string, ScriptExamination>();
@@ -262,7 +251,7 @@ export const openBrowserSession = async ({
   let distrusted: DistrustedCertificate | null = null;
 
   const record = (address: string): Promise<PageRecord | LoadFailure> =>
-    recordPage({ context, address, runtimeExpressions, contentPatterns, examinedScripts });
+    recordPage({ context, address, runtimeExpressions, contentPatterns, secretPatterns, examinedScripts });
 
   const toLoad = (pageRecord: PageRecord): PageLoad => {
     const certificateProblem =
@@ -306,6 +295,7 @@ export const openBrowserSession = async ({
       return pageRecord.kind === 'certificate' ? loadPastCertificate(address, pageRecord.problem) : pageRecord;
     },
     readRobotsFile: (target) => readRobots(context, target),
+    checkPlainHttp: (target) => askOverPlainHttp(context, target),
     close: () => browser.close(),
   };
 };

@@ -3,11 +3,13 @@ import type { Sighting, WeaknessFinding } from '@/lib/scanner/types/Finding';
 import type { Observation } from '@/lib/scanner/types/Observation';
 import { SEVERITIES } from '@/lib/scanner/types/Severity';
 
+import { CONTENT_CHECKS } from './content-checks';
+import { COOKIE_CHECKS } from './cookie-checks';
 import { HEADER_CHECKS } from './header-checks';
 import { TRANSPORT_CHECKS } from './transport-checks';
 
 /** The scanner's fixed catalogue of Checks. */
-export const CHECK_CATALOGUE: Check[] = [...TRANSPORT_CHECKS, ...HEADER_CHECKS];
+export const CHECK_CATALOGUE: Check[] = [...TRANSPORT_CHECKS, ...HEADER_CHECKS, ...COOKIE_CHECKS, ...CONTENT_CHECKS];
 
 const sightingsOf = ({ examine }: Check, observations: Observation[]): Sighting[] =>
   observations.flatMap((observation) => {

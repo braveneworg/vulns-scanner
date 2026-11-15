@@ -1,0 +1,100 @@
+import type { Check } from '@/lib/scanner/types/Check';
+import type { Observation } from '@/lib/scanner/types/Observation';
+
+/**
+ * Signs that a page is showing visitors the inside of the application. Each
+ * names what it is; the page's own text never becomes evidence, because an
+ * error page can carry paths, queries and credentials.
+ */
+const ERROR_SIGNS: readonly (readonly [string, RegExp])[] = [
+  ['a Python traceback', /Traceback \(most recent call last\)/],
+  ['a PHP error with a file path', /(?:Fatal error|Parse error|Warning|Notice): [^\n]{1,300} on line \d+/],
+  ['a database error', /SQLSTATE\[\w+\]|You have an error in your SQL syntax|ORA-\d{5}/],
+  ['a Java stack trace', /\bat [\w.$]{1,200}\([\w$]{1,100}\.java:\d+\)/],
+  ['a .NET error page', /Server Error in '[^\n']{0,100}' Application|System\.\w{1,60}Exception/],
+  ['a Django debug page', /you have DEBUG = True/],
+  ['a server-side JavaScript stack trace', /\bat [^\n(]{1,100}\(\/[^\n)]{1,300}:\d+:\d+\)/],
+];
+
+const isHttp = (address: string): boolean => address.startsWith('http:');
+
+const orNull = (evidence: string[]): string[] | null => (evidence.length > 0 ? evidence : null);
+
+const examineErrorDetails = ({ visibleText }: Observation): string[] | null =>
+  orNull(ERROR_SIGNS.filter(([, sign]) => sign.test(visibleText)).map(([label]) => `The page shows ${label}.`));
+
+const examineScriptIntegrity = ({ pageAddress, scriptsLackingIntegrity }: Observation): string[] | null => {
+  const target = new URL(pageAddress).origin;
+
+  // The Target's own scripts are covered by its own deployment; a hash matters for code someone else can change.
+  return orNull(
+    scriptsLackingIntegrity.filter((address) => URL.canParse(address) && new URL(address).origin !== target)
+  );
+};
+
+export const CONTENT_CHECKS: Check[] = [
+  {
+    id: 'secret-in-javascript',
+    area: 'Page content',
+    title: 'Secret in served JavaScript',
+    severity: 'High',
+    explanation:
+      'A script the site serves to every visitor contains what looks like a credential. Anyone can read it and use it. Only its kind and first characters are shown here.',
+    remediation:
+      'Revoke the credential now, issue a new one, and keep it on the server instead of in code sent to browsers.',
+    examine: ({ secretSightings }) =>
+      orNull(
+        secretSightings.map(({ kind, masked, scriptAddress }) => `${kind} beginning ${masked} in ${scriptAddress}`)
+      ),
+  },
+  {
+    id: 'form-submits-over-http',
+    area: 'Page content',
+    title: 'Form submits over HTTP',
+    severity: 'High',
+    explanation: 'A form on the page sends what the visitor types to an HTTP address, where it can be read in transit.',
+    remediation: 'Point every form at an HTTPS address.',
+    examine: ({ formActions }) => orNull([...new Set(formActions.filter(isHttp))]),
+  },
+  {
+    id: 'password-field-over-http',
+    area: 'Page content',
+    title: 'Password field on a page served over HTTP',
+    severity: 'High',
+    explanation:
+      'The page asks for a password but was itself served over HTTP, so the page can be altered in transit to send the password anywhere.',
+    remediation: 'Serve every page that asks for a password over HTTPS.',
+    examine: ({ pageAddress, hasPasswordField }) => (hasPasswordField && isHttp(pageAddress) ? [] : null),
+  },
+  {
+    id: 'error-details-shown',
+    area: 'Page content',
+    title: 'Error details or stack trace shown',
+    severity: 'Medium',
+    explanation:
+      'The page shows visitors an internal error. Messages like this reveal file paths, software and query structure that help an attacker.',
+    remediation: 'Turn off debug output in production and show visitors a plain error page.',
+    examine: examineErrorDetails,
+  },
+  {
+    id: 'third-party-script-without-integrity',
+    area: 'Page content',
+    title: 'Third-party script without an integrity hash',
+    severity: 'Low',
+    explanation:
+      'The page runs a script from another origin without an integrity hash, so if that origin is compromised or changes the file, the new code runs on this site unchecked.',
+    remediation:
+      'Add an integrity attribute (Subresource Integrity) to scripts loaded from other origins, or host them yourself.',
+    examine: examineScriptIntegrity,
+  },
+  {
+    id: 'source-map-exposed',
+    area: 'Page content',
+    title: 'Source map exposed',
+    severity: 'Low',
+    explanation:
+      'A script ends by pointing to its source map. If that file is published too, anyone can read the site’s original, unminified source code. The scan saw the pointer; it did not request the map.',
+    remediation: 'Do not publish source maps for production code, or restrict who can fetch them.',
+    examine: ({ sourceMapScripts }) => orNull(sourceMapScripts),
+  },
+];

@@ -29,6 +29,7 @@ const loaderFor = (answers: Record<string, PageLoad>): PageLoader =>
 const browserWith = (loadPage: PageLoader): ScanBrowser => ({
   loadPage,
   readRobotsFile: () => Promise.resolve({ status: 'missing' }),
+  checkPlainHttp: () => Promise.resolve('not-checked'),
 });
 
 const TIMES = ['2026-11-14T10:00:00.000Z', '2026-11-14T10:00:05.000Z'];
