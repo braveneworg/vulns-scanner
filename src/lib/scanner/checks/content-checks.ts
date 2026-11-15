@@ -39,7 +39,7 @@ export const CONTENT_CHECKS: Check[] = [
     title: 'Secret in served JavaScript',
     severity: 'High',
     explanation:
-      'A script the site serves to every visitor contains what looks like a credential. Anyone can read it and use it. Only its kind and first characters are shown here.',
+      'A script the Target serves to every visitor contains what looks like a credential. Anyone can read it and use it. Only its kind and first characters are shown here.',
     remediation:
       'Revoke the credential now, issue a new one, and keep it on the server instead of in code sent to browsers.',
     examine: ({ secretSightings }) =>
@@ -82,7 +82,7 @@ export const CONTENT_CHECKS: Check[] = [
     title: 'Third-party script without an integrity hash',
     severity: 'Low',
     explanation:
-      'The page runs a script from another origin without an integrity hash, so if that origin is compromised or changes the file, the new code runs on this site unchecked.',
+      'The page runs a script from another origin without an integrity hash, so if that origin is compromised or changes the file, the new code runs on this page unchecked.',
     remediation:
       'Add an integrity attribute (Subresource Integrity) to scripts loaded from other origins, or host them yourself.',
     examine: examineScriptIntegrity,
@@ -93,7 +93,7 @@ export const CONTENT_CHECKS: Check[] = [
     title: 'Source map exposed',
     severity: 'Low',
     explanation:
-      'A script ends by pointing to its source map. If that file is published too, anyone can read the site’s original, unminified source code. The scan saw the pointer; it did not request the map.',
+      'A script ends by pointing to its source map. If that file is published too, anyone can read the Target’s original, unminified source code. The scan saw the pointer; it did not request the map.',
     remediation: 'Do not publish source maps for production code, or restrict who can fetch them.',
     examine: ({ sourceMapScripts }) => orNull(sourceMapScripts),
   },

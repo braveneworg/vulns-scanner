@@ -29,7 +29,7 @@ const OUTCOME_MEANINGS = new Map<Outcome, string>([
 const STOPPED_EARLY: readonly Outcome[] = ['Blocked', 'Unreachable'];
 
 const PASSIVE_SCAN_LIMITS =
-  'This was a Passive Scan: it requested only what an ordinary visitor’s browser would request. It cannot see software the Target runs but never reveals, anything behind a login, or weaknesses that only show when a site is attacked. A Report with no Findings does not mean the Target is safe.';
+  'This was a Passive Scan: it requested only what an ordinary visitor’s browser would request. It cannot see software the Target runs but never reveals, anything behind a login, or weaknesses that only show when a Target is attacked. A Report with no Findings does not mean the Target is safe.';
 
 const sortFindings = (findings: Finding[]): Finding[] =>
   findings.toSorted(
@@ -40,7 +40,7 @@ const sortFindings = (findings: Finding[]): Finding[] =>
 
 const renderHeading = ({ enteredAddress, target, startedAt }: ScanResult): string => `
 <header>
-  <h1>Site vulnerability Report</h1>
+  <h1>Passive Scan Report</h1>
   <dl class="facts">
     <dt>Entered Address</dt><dd>${escapeHtml(enteredAddress)}</dd>
     <dt>Target</dt><dd>${target === null ? 'None: the Entered Address never answered' : escapeHtml(target)}</dd>
@@ -168,7 +168,7 @@ const describeRobots = ({ robotsFile, pagesAskedToAvoid }: ScanResult): string =
 };
 
 const DETECTION_LIMIT =
-  'Components are identified from the address a script is loaded from, from what the running page reports about itself, and from recognisable text inside script files. A library bundled in a form none of these recognise is not identified.';
+  'Components are identified from the address a script is loaded from, from what the running page reports about itself, and from recognisable text inside script files. A component bundled in a form none of these recognise is not identified.';
 
 const describeUnexaminedScripts = (count: number): string => {
   if (count === 0) {
@@ -177,8 +177,19 @@ const describeUnexaminedScripts = (count: number): string => {
 
   const files = count === 1 ? '1 script file was' : `${count} script files were`;
 
-  return `<p>${files} too large or too slow to look inside, so a library bundled there would be missed.</p>`;
+  return `<p>${files} too large or too slow to look inside, so a component bundled there would be missed.</p>`;
 };
+
+/**
+ * A re-check matches the components read from served code against newer
+ * Advisory data. It asks the NVD nothing, so server software stays as it was.
+ */
+const describeRecheck = (recheckedAt: string, announcedServerSoftware: boolean): string =>
+  `<p>Findings for components identified from the code the Target served were re-checked on ${escapeHtml(recheckedAt.slice(0, 10))} without visiting the Target again.${
+    announcedServerSoftware
+      ? ' Server software the Target announced was not looked up again: what the Report says about it is as of the scan.'
+      : ''
+  }</p>`;
 
 const renderComponentCoverage = ({
   advisorySource,
@@ -186,9 +197,10 @@ const renderComponentCoverage = ({
   advisoriesRecheckedAt,
   detectedComponents,
   unexaminedScriptCount,
+  serverSoftware,
 }: ScanResult): string => {
   if (advisorySource === null || advisoriesAsOf === null) {
-    return '<p>No Advisory data was used, so components were not checked for known vulnerabilities.</p>';
+    return '<p>No Advisory data was used, so components were not matched against Advisories.</p>';
   }
 
   const components =
@@ -199,9 +211,7 @@ const renderComponentCoverage = ({
   </ul>`;
 
   const recheckNote =
-    advisoriesRecheckedAt === null
-      ? ''
-      : `<p>Component Findings were re-checked on ${escapeHtml(advisoriesRecheckedAt.slice(0, 10))} without visiting the Target again.</p>`;
+    advisoriesRecheckedAt === null ? '' : describeRecheck(advisoriesRecheckedAt, serverSoftware.length > 0);
 
   return `<h3>Detected Components</h3>
   ${components}

@@ -91,7 +91,7 @@ describe('startScan', () => {
     });
 
     it('saves a Report for an Unreachable scan too', async () => {
-      browserAnswering({ kind: 'unreachable', reason: 'There is no site at that name.' });
+      browserAnswering({ kind: 'unreachable', reason: 'Nothing answers at that name.' });
 
       await expect(startScan({ enteredAddress: 'example.com' })).resolves.toMatchObject({
         success: true,

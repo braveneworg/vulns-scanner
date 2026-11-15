@@ -136,7 +136,7 @@ export const HEADER_CHECKS: Check[] = [
     title: 'Server or framework version disclosed',
     severity: 'Low',
     explanation:
-      'A response header names the exact version of the software serving the page, which tells an attacker which published vulnerabilities to try.',
+      'A response header names the exact version of the software serving the page, which tells an attacker which published Advisories to try.',
     remediation: 'Configure the server and framework to leave version numbers out of response headers.',
     examine: examineVersionDisclosure,
   },
