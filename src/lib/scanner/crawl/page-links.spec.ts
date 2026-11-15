@@ -1,4 +1,4 @@
-import { buildObservation } from '@/lib/scanner/checks/observation-fixture';
+import { buildObservation } from '@/lib/scanner/test-utils/observation-fixture';
 
 import { crawlableLinks } from './page-links';
 

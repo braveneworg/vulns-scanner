@@ -1,5 +1,5 @@
-import { buildObservation, findingNames, headersWith } from '@/lib/scanner/checks/observation-fixture';
 import { CHECK_CATALOGUE } from '@/lib/scanner/checks/run-checks';
+import { buildObservation, findingNames, headersWith } from '@/lib/scanner/test-utils/observation-fixture';
 import type { Observation } from '@/lib/scanner/types/Observation';
 import type { PageLoad, PageLoader, ScanBrowser } from '@/lib/scanner/types/PageLoader';
 import type { ScanResult } from '@/lib/scanner/types/ScanResult';

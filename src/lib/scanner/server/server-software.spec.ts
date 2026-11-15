@@ -1,4 +1,4 @@
-import { buildObservation, headersWith } from '@/lib/scanner/checks/observation-fixture';
+import { buildObservation, headersWith } from '@/lib/scanner/test-utils/observation-fixture';
 
 import { detectServerSoftware } from './server-software';
 
