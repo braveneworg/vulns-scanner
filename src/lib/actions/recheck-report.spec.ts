@@ -26,6 +26,7 @@ const savedResult: ScanResult = {
   findings: [],
   pageBudget: 25,
   pagesAskedToAvoid: 0,
+  pagesNotLoaded: 0,
   robotsFile: 'missing',
   advisorySource: 'Retire.js repository',
   advisoriesAsOf: '2026-11-11T21:21:53Z',

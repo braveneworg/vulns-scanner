@@ -127,6 +127,18 @@ describe('runScan crawl', () => {
       });
     });
 
+    it('counts the linked pages that did not answer, for the Coverage Statement', async () => {
+      const loadPage = siteOf({ '/': ['/gone', '/a', '/gone-too'], '/a': [] });
+
+      await expect(crawl(loadPage).result).resolves.toMatchObject({ pagesNotLoaded: 2 });
+    });
+
+    it('counts none when every linked page answered', async () => {
+      const loadPage = siteOf({ '/': ['/a'], '/a': [] });
+
+      await expect(crawl(loadPage).result).resolves.toMatchObject({ pagesNotLoaded: 0 });
+    });
+
     it('does not count a link that redirects out of the Target as a Scanned Page', async () => {
       const loadPage = siteOf(
         { '/': ['/out', '/a'], '/a': [] },

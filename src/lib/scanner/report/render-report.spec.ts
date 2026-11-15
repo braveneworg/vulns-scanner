@@ -27,6 +27,7 @@ const buildResult = (overrides: Partial<ScanResult> = {}): ScanResult => ({
   findings: [],
   pageBudget: 25,
   pagesAskedToAvoid: 0,
+  pagesNotLoaded: 0,
   robotsFile: 'missing',
   advisorySource: 'Retire.js repository',
   advisoriesAsOf: '2026-11-11T21:21:53Z',
@@ -44,6 +45,9 @@ const textOf = (result: ScanResult): string =>
     .replace(/<style>[^]*?<\/style>/, ' ')
     .replaceAll(/<[^>]+>/g, ' ')
     .replaceAll(/\s+/g, ' ');
+
+/** The wording of the Coverage Statement alone. */
+const coverageOf = (result: ScanResult): string => textOf(result).split('Coverage Statement').at(-1) ?? '';
 
 describe('renderReport', () => {
   describe('as a self-contained document', () => {
@@ -124,6 +128,18 @@ describe('renderReport', () => {
 
     it('says a Complete scan found nothing, and that this is not a clean bill of health', () => {
       expect(textOf(buildResult())).toEqual(expect.stringMatching(/No Findings\..*does not mean the Target is safe/));
+    });
+
+    it('does not let one page stand for the Target when robots.txt could not be read', () => {
+      expect(textOf(buildResult({ robotsFile: 'unavailable' }))).toContain(
+        'No Findings on the entry page, the only page examined: the Target’s robots.txt could not be read, so no links were followed.'
+      );
+    });
+
+    it('still says that finding nothing on that one page is not a clean bill of health', () => {
+      expect(textOf(buildResult({ robotsFile: 'unavailable' }))).toMatch(
+        /only page examined.*does not mean the Target is safe/
+      );
     });
   });
 
@@ -280,16 +296,42 @@ describe('renderReport', () => {
       expect(rich).not.toMatch(/\b(?:the|this|a) site\b|\bsite’s\b|\bSite\b|\blibrar(?:y|ies)\b|\bpackages?\b/);
     });
 
-    it('shows the first 20 Advisories of a long list and counts the rest', () => {
+    describe('with a long list of Advisories', () => {
       const many = {
         ...apache,
         advisories: Array.from({ length: 102 }, (_unused, index) => nvd(`CVE-2020-${1000 + index}`, 'High')),
       };
-      const longText = textOf(buildResult({ findings: [many], serverSoftware: [software(null)] }));
+      const longResult = buildResult({ findings: [many], serverSoftware: [software(null)] });
+      const [inView = '', foldedAway = ''] = renderReport(longResult).split('<details');
 
-      expect([longText.includes('CVE-2020-1019'), longText.includes('CVE-2020-1020')]).toEqual([true, false]);
-      expect(longText).toContain('102 published Advisories name this version of Apache HTTP Server.');
-      expect(longText).toContain('The 20 listed first are shown; 82 more are not listed here.');
+      it('says how many there are', () => {
+        expect(textOf(longResult)).toContain('102 published Advisories name this version of Apache HTTP Server.');
+      });
+
+      it('lists the first 20 in view', () => {
+        expect([inView.includes('CVE-2020-1019'), inView.includes('CVE-2020-1020')]).toEqual([true, false]);
+      });
+
+      // CONTEXT.md: a Finding is a Detected Component together with every Advisory that matches it.
+      it('carries every other Advisory too, folded away under a count', () => {
+        expect([
+          foldedAway.includes('<summary>82 more Advisories</summary>'),
+          foldedAway.includes('CVE-2020-1020'),
+          foldedAway.includes('CVE-2020-1101'),
+        ]).toEqual([true, true, true]);
+      });
+
+      it('folds nothing away for a list of 20 or fewer', () => {
+        expect(renderReport(buildResult({ findings: [apache], serverSoftware: [software(null)] }))).not.toContain(
+          '<details'
+        );
+      });
+
+      it('uses the singular for one Advisory folded away', () => {
+        const twentyOne = { ...many, advisories: many.advisories.slice(0, 21) };
+
+        expect(renderReport(buildResult({ findings: [twentyOne] }))).toContain('<summary>1 more Advisory</summary>');
+      });
     });
   });
 
@@ -392,6 +434,32 @@ describe('renderReport', () => {
 
     it('states the Page Budget the scan ran under', () => {
       expect(textOf(buildResult())).toContain('1 Scanned Page examined, of a Page Budget of 25.');
+    });
+
+    it('says in the Coverage Statement itself when the Page Budget cut the scan short', () => {
+      expect(coverageOf(buildResult({ outcome: 'Cut Short' }))).toContain(
+        'The scan stopped at its Page Budget with links still unvisited, so the pages it did not reach are not covered.'
+      );
+    });
+
+    it.each(['Complete', 'Blocked'] as const)('says no such thing for a %s scan', (outcome) => {
+      expect(coverageOf(buildResult({ outcome }))).not.toContain('stopped at its Page Budget');
+    });
+
+    it('says how many linked pages did not load', () => {
+      expect(coverageOf(buildResult({ pagesNotLoaded: 3 }))).toContain(
+        '3 linked pages did not load and were not examined.'
+      );
+    });
+
+    it('uses the singular for one linked page that did not load', () => {
+      expect(coverageOf(buildResult({ pagesNotLoaded: 1 }))).toContain(
+        '1 linked page did not load and was not examined.'
+      );
+    });
+
+    it('says nothing about pages that did not load when all did', () => {
+      expect(coverageOf(buildResult())).not.toContain('did not load');
     });
 
     it('says how many linked pages the Target asked crawlers to stay out of', () => {

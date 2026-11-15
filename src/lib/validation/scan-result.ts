@@ -59,6 +59,8 @@ export const scanResultSchema: z.ZodType<ScanResult> = z.object({
   findings: z.array(findingSchema),
   pageBudget: z.number().int().positive(),
   pagesAskedToAvoid: z.number().int().nonnegative(),
+  // Absent from results saved before it was counted.
+  pagesNotLoaded: z.number().int().nonnegative().default(0),
   robotsFile: z.enum(['found', 'missing', 'unavailable', 'not-read']),
   advisorySource: z.string().nullable(),
   advisoriesAsOf: z.string().nullable(),

@@ -52,6 +52,7 @@ interface Crawl {
   outcomeDetail: string | null;
   observations: Observation[];
   pagesAskedToAvoid: number;
+  pagesNotLoaded: number;
 }
 
 interface CrawlContext {
@@ -63,6 +64,8 @@ interface CrawlContext {
   seen: Set<string>;
   /** Linked pages the Target's robots.txt asks crawlers to stay out of. */
   avoided: Set<string>;
+  /** How many linked pages were requested and did not load. */
+  notLoaded: number;
   observations: Observation[];
 }
 
@@ -125,8 +128,10 @@ const takeNextLink = ({ queue, seen, avoided, rules }: CrawlContext): string | u
  * the Target, and returns null.
  */
 const recordLinkedPage = (context: CrawlContext, load: PageLoad): string | null => {
-  // A linked page that does not answer is skipped; only the entry page can make a scan Unreachable.
+  // A linked page that does not answer is skipped and counted; only the entry page can make a scan Unreachable.
   if (load.kind === 'unreachable') {
+    context.notLoaded += 1;
+
     return null;
   }
 
@@ -155,6 +160,7 @@ const endCrawl = (context: CrawlContext, outcome: Outcome, outcomeDetail: string
   outcomeDetail,
   observations: context.observations,
   pagesAskedToAvoid: context.avoided.size,
+  pagesNotLoaded: context.notLoaded,
 });
 
 /**
@@ -209,6 +215,7 @@ const startCrawlContext = (
     queue: robots.status === 'unavailable' ? [] : crawlableLinks(entryObservation, target),
     seen: new Set([...candidates, withoutFragment(entryObservation.pageAddress)]),
     avoided: new Set(),
+    notLoaded: 0,
     observations: [entryObservation],
   };
 };
@@ -249,6 +256,7 @@ type Examination = Pick<
   | 'scannedPages'
   | 'findings'
   | 'pagesAskedToAvoid'
+  | 'pagesNotLoaded'
   | 'robotsFile'
   | 'detectedComponents'
   | 'unexaminedScriptCount'
@@ -281,6 +289,7 @@ const examineTarget = async (
       ...runChecks(crawl.observations),
     ]),
     pagesAskedToAvoid: crawl.pagesAskedToAvoid,
+    pagesNotLoaded: crawl.pagesNotLoaded,
     robotsFile: robots.status,
     detectedComponents: components,
     serverSoftware: server.records,
@@ -310,6 +319,7 @@ export const runScan = async (options: RunScanOptions): Promise<ScanResult> => {
     findings: [],
     checksPerformed: [],
     pagesAskedToAvoid: 0,
+    pagesNotLoaded: 0,
     robotsFile: 'not-read',
     advisorySource: scan.advisorySource,
     advisoriesAsOf: scan.advisoriesAsOf,
