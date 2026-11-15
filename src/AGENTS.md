@@ -19,6 +19,12 @@ Deeper rules: [`src/app/AGENTS.md`](app/AGENTS.md) (UI, forms, styling),
 - Mutations → Server Actions (`src/lib/actions/`). Queries → API routes
   (`src/app/api/`), REST conventions: plural nouns (`/api/users`), correct
   verbs (GET read, POST create, PUT/PATCH update, DELETE remove).
+  - One exception: a mutation that must take effect _while another Server
+    Action from the same client is still running_ goes through an API route.
+    Server Actions from one client run one after another, so such an action
+    would wait behind the very one it is meant to act on. Cancelling a scan
+    (`DELETE /api/scans/current`) is the only case today. Say why in the
+    route's doc comment, and wrap the call in a mutation hook as for a query.
 - Validate all external input (user input, API responses, Server Action args)
   with Zod (`src/lib/validation/`) before use.
 - Every API route and Server Action handles errors with `try`/`catch` and
