@@ -31,6 +31,7 @@ const savedResult: ScanResult = {
   advisoriesAsOf: '2026-11-11T21:21:53Z',
   advisoriesRecheckedAt: null,
   unexaminedScriptCount: 0,
+  serverSoftware: [],
   detectedComponents: [{ name: 'jquery', version: '3.4.1', sightings: [] }],
   checksPerformed: [],
 };

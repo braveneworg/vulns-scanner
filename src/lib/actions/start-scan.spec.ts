@@ -5,6 +5,7 @@ import { openBrowserSession } from '@/lib/scanner/browser/browser-session';
 import { buildObservation, headersWith } from '@/lib/scanner/checks/observation-fixture';
 import type { PageLoad } from '@/lib/scanner/types/PageLoader';
 import { cancelActiveScan, getActiveScan } from '@/lib/services/ActiveScanService';
+import { createNvdService } from '@/lib/services/NvdService';
 
 import { startScan } from './start-scan';
 
@@ -14,10 +15,12 @@ vi.mock('server-only', () => ({}));
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 vi.mock('@/lib/scanner/browser/browser-session', () => ({ openBrowserSession: vi.fn() }));
 vi.mock('@/lib/repositories/AdvisoryRepository', () => ({ loadAdvisorySet: vi.fn() }));
+vi.mock('@/lib/services/NvdService', () => ({ createNvdService: vi.fn() }));
 vi.mock('@/lib/repositories/ReportRepository', () => ({ createReportRepository: () => ({ save }) }));
 
 const REPORT_ID = '20261114T100000123Z-example.com';
 const closeBrowser = vi.fn();
+const lookupInNvd = vi.fn();
 
 const loadPage = vi.fn();
 
@@ -44,6 +47,8 @@ const page = (): PageLoad => ({
 describe('startScan', () => {
   beforeEach(() => {
     save.mockResolvedValue(REPORT_ID);
+    lookupInNvd.mockResolvedValue({ status: 'found', advisories: [], lookedUpAt: '2026-11-14T12:00:00.000Z' });
+    vi.mocked(createNvdService).mockReturnValue({ lookup: lookupInNvd });
     vi.mocked(loadAdvisorySet).mockResolvedValue({
       sourceName: 'Retire.js repository',
       asOf: '2026-11-11T21:21:53Z',
@@ -116,6 +121,33 @@ describe('startScan', () => {
         }),
         expect.any(String)
       );
+    });
+
+    it('asks the NVD about server software the Target announced', async () => {
+      browserAnswering({
+        kind: 'loaded',
+        observation: buildObservation({ headers: headersWith({ Server: 'nginx/1.18.0' }) }),
+      });
+
+      await startScan({ enteredAddress: 'example.com' });
+
+      expect(lookupInNvd).toHaveBeenCalledExactlyOnceWith('cpe:2.3:a:f5:nginx:1.18.0:*:*:*:*:*:*:*');
+    });
+
+    it('uses no NVD key when none is set in the environment', async () => {
+      vi.stubEnv('NVD_API_KEY', '');
+
+      await startScan({ enteredAddress: 'example.com' });
+
+      expect(createNvdService).toHaveBeenCalledExactlyOnceWith({ apiKey: undefined });
+    });
+
+    it('passes on an NVD key set in the environment', async () => {
+      vi.stubEnv('NVD_API_KEY', 'placeholder-key');
+
+      await startScan({ enteredAddress: 'example.com' });
+
+      expect(createNvdService).toHaveBeenCalledExactlyOnceWith({ apiKey: 'placeholder-key' });
     });
 
     it('closes the browser when the scan is over', async () => {

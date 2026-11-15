@@ -1,28 +1,15 @@
 import { compareVersions } from '@/lib/scanner/components/version-compare';
 import type { Advisory } from '@/lib/scanner/types/AdvisorySet';
 import { CONFIDENCES } from '@/lib/scanner/types/Confidence';
-import type { ComponentFinding, Finding, Sighting, WeaknessFinding } from '@/lib/scanner/types/Finding';
+import type { ComponentFinding, Finding, WeaknessFinding } from '@/lib/scanner/types/Finding';
 import type { Outcome } from '@/lib/scanner/types/Outcome';
 import type { ScanResult } from '@/lib/scanner/types/ScanResult';
 import { SEVERITIES } from '@/lib/scanner/types/Severity';
 
 import { formatScanTime } from './format-scan-time';
+import { renderServerCoverage, renderServerSoftware } from './render-server-software';
+import { escapeHtml, renderAdvisory, renderSightings } from './report-parts';
 import { REPORT_STYLES } from './report-styles';
-
-/**
- * Everything in a ScanResult that came from the Target — addresses, header
- * values, evidence — is untrusted. Every value passes through `escapeHtml`
- * before it reaches the document, nothing is ever written into an attribute
- * or turned into a link, and the document's own Content-Security-Policy
- * forbids scripts and network loads as a second line of defence.
- */
-const escapeHtml = (text: string): string =>
-  text
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;');
 
 const REPORT_POLICY = "default-src 'none'; style-src 'unsafe-inline'";
 
@@ -77,17 +64,6 @@ const renderCounts = (findings: Finding[]): string => `
   }).join('\n  ')}
 </ul>`;
 
-const renderSighting = ({ pageAddress, evidence }: Sighting): string => `
-    <li>
-      <span class="address">${escapeHtml(pageAddress)}</span>
-      ${evidence.map((line) => `<code>${escapeHtml(line)}</code>`).join('\n      ')}
-    </li>`;
-
-const renderSightings = (sightings: Sighting[]): string => `
-  <h4>Seen on</h4>
-  <ul class="sightings">${sightings.map(renderSighting).join('')}
-  </ul>`;
-
 const renderWeakness = ({
   title,
   severity,
@@ -105,17 +81,10 @@ const renderWeakness = ({
   ${renderSightings(sightings)}
 </article>`;
 
-const renderAdvisory = ({ severity, summary, identifiers, references, range }: Advisory): string => `
-    <li class="severity-${severity.toLowerCase()}">
-      <span class="severity">${severity}</span> ${escapeHtml(summary)}
-      <span class="advisory-facts">${escapeHtml(identifiers.join(', '))} Fixed in ${escapeHtml(range.below)}</span>
-      ${references.map((reference) => `<span class="address">${escapeHtml(reference)}</span>`).join('\n      ')}
-    </li>`;
-
 /** The lowest version that is past every listed Advisory's affected range. */
 const fixedVersion = (advisories: Advisory[]): string =>
   advisories
-    .map(({ range }) => range.below)
+    .flatMap(({ range }) => (range === null ? [] : [range.below]))
     .reduce((highest, below) => (compareVersions(below, highest) > 0 ? below : highest));
 
 const renderComponent = ({
@@ -136,15 +105,23 @@ const renderComponent = ({
   ${renderSightings(sightings)}
 </article>`;
 
-const renderFinding = (finding: Finding): string =>
-  finding.kind === 'weakness' ? renderWeakness(finding) : renderComponent(finding);
+const renderFinding = (finding: Finding, result: ScanResult): string => {
+  if (finding.kind === 'weakness') {
+    return renderWeakness(finding);
+  }
+
+  // Unconfirmed component Findings are server software a Target announced; they are worded differently.
+  return finding.confidence === 'Confirmed' ? renderComponent(finding) : renderServerSoftware(finding, result);
+};
 
 const renderNoFindings = (outcome: Outcome): string =>
   outcome === 'Complete'
     ? '<p>No Findings. That does not mean the Target is safe: see the Coverage Statement for what this scan could not see.</p>'
     : '<p>Nothing was reported for the pages examined, but the scan did not examine the whole Target.</p>';
 
-const renderFindings = ({ outcome, findings }: ScanResult): string => {
+const renderFindings = (result: ScanResult): string => {
+  const { outcome, findings } = result;
+
   if (findings.length === 0) {
     // A scan that was stopped early has no result to state, not an empty one.
     return STOPPED_EARLY.includes(outcome) ? '' : `<section><h2>Findings</h2>${renderNoFindings(outcome)}</section>`;
@@ -159,7 +136,9 @@ const renderFindings = ({ outcome, findings }: ScanResult): string => {
   <h2>Findings</h2>
   ${partialNote}
   ${renderCounts(findings)}
-  ${sortFindings(findings).map(renderFinding).join('\n')}
+  ${sortFindings(findings)
+    .map((finding) => renderFinding(finding, result))
+    .join('\n')}
 </section>`;
 };
 
@@ -245,6 +224,7 @@ const renderCoverage = (result: ScanResult): string => {
     ${scannedPages.map(({ address }) => `<li class="address">${escapeHtml(address)}</li>`).join('\n    ')}
   </ul>
   ${renderComponentCoverage(result)}
+  ${renderServerCoverage(result)}
   <h3>Checks performed</h3>
   <ul>
     ${checksPerformed.map((title) => `<li>${escapeHtml(title)}</li>`).join('\n    ')}

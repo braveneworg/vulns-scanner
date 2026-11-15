@@ -260,7 +260,9 @@
         "src/lib/repositories/ReportRepository.ts",
         "src/lib/repositories/ReportRepository.spec.ts",
         "src/lib/repositories/AdvisoryRepository.ts",
-        "src/lib/repositories/AdvisoryRepository.spec.ts"
+        "src/lib/repositories/AdvisoryRepository.spec.ts",
+        "src/lib/services/NvdService.ts",
+        "src/lib/services/NvdService.spec.ts"
       ],
       "rules": { "security/detect-non-literal-fs-filename": "off" }
     },

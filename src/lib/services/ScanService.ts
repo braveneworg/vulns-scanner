@@ -6,11 +6,13 @@ import { crawlableLinks } from '@/lib/scanner/crawl/page-links';
 import { isCrawlAllowed, parseRobotsRules, type RobotsRules } from '@/lib/scanner/crawl/robots-rules';
 import { detectBlock } from '@/lib/scanner/detect-block';
 import { mostSeriousFirst } from '@/lib/scanner/most-serious-first';
+import { examineServerSoftware } from '@/lib/scanner/server/examine-server-software';
 import type { AdvisorySet, Library } from '@/lib/scanner/types/AdvisorySet';
 import type { Observation } from '@/lib/scanner/types/Observation';
 import type { Outcome } from '@/lib/scanner/types/Outcome';
 import type { PageLoad, PageLoader, RobotsFile, ScanBrowser } from '@/lib/scanner/types/PageLoader';
 import type { ScanResult } from '@/lib/scanner/types/ScanResult';
+import type { ServerAdvisoryLookup } from '@/lib/scanner/types/ServerLookup';
 import type { EntryAddresses } from '@/lib/validation/entered-address';
 
 /** The most Scanned Pages in one scan. */
@@ -35,6 +37,8 @@ export interface RunScanOptions {
   /** Cancels the scan between pages; the scan then rejects with the signal's reason. */
   signal?: AbortSignal;
   onProgress?: (progress: ScanProgress) => void;
+  /** Asks which Advisories cover server software a Target announced. Without it, that software is not checked. */
+  lookupServerAdvisories?: ServerAdvisoryLookup;
 }
 
 type CrawlOptions = Required<Pick<RunScanOptions, 'browser' | 'pause' | 'pageBudget' | 'onProgress'>> &
@@ -225,9 +229,18 @@ const withDefaults = ({
   pause = waitFor,
   pageBudget = PAGE_BUDGET,
   onProgress = () => undefined,
+  lookupServerAdvisories = () => Promise.resolve({ status: 'unavailable' }),
   advisories,
   ...given
-}: RunScanOptions): ResolvedOptions => ({ ...given, now, pause, pageBudget, onProgress, ...advisoryFacts(advisories) });
+}: RunScanOptions): ResolvedOptions => ({
+  ...given,
+  now,
+  pause,
+  pageBudget,
+  onProgress,
+  lookupServerAdvisories,
+  ...advisoryFacts(advisories),
+});
 
 type Examination = Pick<
   ScanResult,
@@ -239,6 +252,7 @@ type Examination = Pick<
   | 'robotsFile'
   | 'detectedComponents'
   | 'unexaminedScriptCount'
+  | 'serverSoftware'
   | 'checksPerformed'
 >;
 
@@ -253,15 +267,21 @@ const examineTarget = async (
   const robots = await scan.browser.readRobotsFile(target);
   const crawl = await crawlFrom(startCrawlContext(entryObservation, robots, scan.entry), scan);
   const components = detectComponents(crawl.observations, scan.libraries);
+  const server = await examineServerSoftware(crawl.observations, scan.lookupServerAdvisories);
 
   return {
     outcome: crawl.outcome,
     outcomeDetail: crawl.outcomeDetail,
     scannedPages: crawl.observations.map(({ pageAddress }) => ({ address: pageAddress })),
-    findings: mostSeriousFirst([...componentFindings(components, scan.libraries), ...runChecks(crawl.observations)]),
+    findings: mostSeriousFirst([
+      ...componentFindings(components, scan.libraries),
+      ...server.findings,
+      ...runChecks(crawl.observations),
+    ]),
     pagesAskedToAvoid: crawl.pagesAskedToAvoid,
     robotsFile: robots.status,
     detectedComponents: components,
+    serverSoftware: server.records,
     unexaminedScriptCount: new Set(crawl.observations.flatMap(({ unexaminedScripts }) => unexaminedScripts)).size,
     checksPerformed: CHECK_CATALOGUE.map(({ title }) => title),
   };
@@ -293,6 +313,7 @@ export const runScan = async (options: RunScanOptions): Promise<ScanResult> => {
     advisoriesAsOf: scan.advisoriesAsOf,
     advisoriesRecheckedAt: null,
     unexaminedScriptCount: 0,
+    serverSoftware: [],
     detectedComponents: [],
   };
   const load = await loadEntryPage(entry, browser.loadPage);

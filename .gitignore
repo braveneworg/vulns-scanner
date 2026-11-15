@@ -64,3 +64,6 @@ package-lock.json
 
 # saved scan Reports and their structured results — local output, never committed
 /reports/
+
+# answers from the NVD kept locally so a repeated lookup does not ask again
+/data/advisories/nvd-cache/

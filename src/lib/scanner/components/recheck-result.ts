@@ -17,7 +17,8 @@ export const recheckResult = (result: ScanResult, advisories: AdvisorySet, now: 
   ...result,
   findings: mostSeriousFirst([
     ...componentFindings(result.detectedComponents, advisories.libraries),
-    ...result.findings.filter(({ kind }) => kind === 'weakness'),
+    // Weaknesses are as observed. Unconfirmed component Findings came from an NVD lookup, not from this data.
+    ...result.findings.filter(({ kind, confidence }) => kind === 'weakness' || confidence === 'Unconfirmed'),
   ]),
   advisorySource: advisories.sourceName,
   advisoriesAsOf: advisories.asOf,

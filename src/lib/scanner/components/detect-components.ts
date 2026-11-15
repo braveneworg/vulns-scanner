@@ -152,7 +152,7 @@ export const componentFindings = (components: DetectedComponent[], libraries: Li
     const advisories = libraries
       .filter((library) => library.name === name)
       .flatMap((library) => library.advisories)
-      .filter(({ range }) => isVersionInRange(version, range))
+      .filter(({ range }) => range !== null && isVersionInRange(version, range))
       .toSorted(bySeverity);
     const [mostSerious] = advisories;
 
