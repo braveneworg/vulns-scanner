@@ -10,6 +10,23 @@ export interface ContentMatch {
   scriptAddress: string;
 }
 
+/**
+ * A secret found in a script file. Only its kind and a masked fragment are
+ * ever recorded: the secret itself never leaves the browser.
+ */
+export interface SecretSighting {
+  kind: string;
+  /** The first few characters, then an ellipsis. */
+  masked: string;
+  scriptAddress: string;
+}
+
+/**
+ * What the Target does with a plain-HTTP request for its front page. Only
+ * recorded for the entry page of a Target reached over HTTPS.
+ */
+export type PlainHttpBehaviour = 'redirects-to-https' | 'served-over-http' | 'unknown' | 'not-checked';
+
 export interface RuntimeValue {
   expression: string;
   value: string;
@@ -36,6 +53,18 @@ export interface Observation {
   contentMatches: ContentMatch[];
   /** Script files that were too large or took too long to look inside. */
   unexaminedScripts: string[];
+  /** Secrets recognised inside the page's script files, masked. */
+  secretSightings: SecretSighting[];
+  /** Script files that end by pointing to a source map. */
+  sourceMapScripts: string[];
+  /** Addresses of scripts loaded from files with no `integrity` attribute. */
+  scriptsLackingIntegrity: string[];
+  /** Where each form on the page submits to, as the browser resolved it. */
+  formActions: string[];
+  hasPasswordField: boolean;
+  /** The text a visitor sees on the page, cut off at a fixed length. */
+  visibleText: string;
+  plainHttp: PlainHttpBehaviour;
   /** Where the page's links point, as absolute addresses, in document order. */
   links: string[];
   /** Why the browser distrusted the certificate, or null when it was trusted. */

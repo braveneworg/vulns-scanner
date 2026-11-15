@@ -171,10 +171,10 @@ describe('ScanForm', () => {
 
       await submit('example.com');
 
-      expect([(await screen.findByRole('status')).textContent, screen.queryByRole('alert')]).toEqual([
-        'The scan was cancelled.',
-        null,
-      ]);
+      // Waits for the message itself: while the scan is still winding down, the status line says "Scanning…".
+      const notice = await screen.findByText('The scan was cancelled.');
+
+      expect([notice.tagName, screen.queryByRole('alert')]).toEqual(['OUTPUT', null]);
     });
 
     it('does not open a Report', async () => {

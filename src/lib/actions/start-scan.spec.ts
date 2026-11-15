@@ -3,6 +3,7 @@ import { revalidatePath } from 'next/cache';
 import { loadAdvisorySet } from '@/lib/repositories/AdvisoryRepository';
 import { openBrowserSession } from '@/lib/scanner/browser/browser-session';
 import { buildObservation, headersWith } from '@/lib/scanner/checks/observation-fixture';
+import { SECRET_PATTERNS } from '@/lib/scanner/checks/secret-patterns';
 import type { PageLoad } from '@/lib/scanner/types/PageLoader';
 import { cancelActiveScan, getActiveScan } from '@/lib/services/ActiveScanService';
 import { createNvdService } from '@/lib/services/NvdService';
@@ -29,6 +30,7 @@ const browserAnswering = (load: PageLoad | Promise<PageLoad>): void => {
   vi.mocked(openBrowserSession).mockResolvedValue({
     loadPage,
     readRobotsFile: () => Promise.resolve({ status: 'missing' }),
+    checkPlainHttp: () => Promise.resolve('not-checked'),
     close: closeBrowser,
   });
 };
@@ -103,6 +105,7 @@ describe('startScan', () => {
       expect(openBrowserSession).toHaveBeenCalledExactlyOnceWith({
         runtimeExpressions: ['window.jQuery.fn.jquery'],
         contentPatterns: [String.raw`jQuery v([0-9][0-9.a-z_\-]+)`],
+        secretPatterns: SECRET_PATTERNS,
       });
     });
 

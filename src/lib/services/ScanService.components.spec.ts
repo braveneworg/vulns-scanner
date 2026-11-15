@@ -59,7 +59,11 @@ const home: PageLoad = {
 const scan = (load: PageLoad, advisorySet?: AdvisorySet): Promise<ScanResult> =>
   runScan({
     entry: { enteredAddress: 'example.com', candidates: ['https://example.com/'], schemeTyped: true },
-    browser: { loadPage: () => Promise.resolve(load), readRobotsFile: () => Promise.resolve({ status: 'missing' }) },
+    browser: {
+      loadPage: () => Promise.resolve(load),
+      readRobotsFile: () => Promise.resolve({ status: 'missing' }),
+      checkPlainHttp: () => Promise.resolve('not-checked'),
+    },
     advisories: advisorySet,
     pause: () => Promise.resolve(),
   });

@@ -1,4 +1,5 @@
 import { buildObservation, findingNames, headersWith } from '@/lib/scanner/checks/observation-fixture';
+import type { PlainHttpBehaviour } from '@/lib/scanner/types/Observation';
 import type { PageLoad, PageLoader, RobotsFile } from '@/lib/scanner/types/PageLoader';
 import type { ScanResult } from '@/lib/scanner/types/ScanResult';
 
@@ -34,19 +35,24 @@ const siteOf = (pages: Record<string, string[]>, extra: Record<string, PageLoad>
 
 interface CrawlSetup extends Partial<RunScanOptions> {
   robots?: RobotsFile;
+  plainHttp?: PlainHttpBehaviour;
 }
 
-const crawl = (loadPage: PageLoader, { robots = NO_ROBOTS, ...options }: CrawlSetup = {}) => {
+const crawl = (
+  loadPage: PageLoader,
+  { robots = NO_ROBOTS, plainHttp = 'redirects-to-https', ...options }: CrawlSetup = {}
+) => {
   const readRobotsFile = vi.fn(() => Promise.resolve(robots));
+  const checkPlainHttp = vi.fn(() => Promise.resolve(plainHttp));
   const pause = vi.fn(() => Promise.resolve());
   const result = runScan({
     entry: { enteredAddress: 'example.com', candidates: [`${TARGET}/`], schemeTyped: true },
-    browser: { loadPage, readRobotsFile },
+    browser: { loadPage, readRobotsFile, checkPlainHttp },
     pause,
     ...options,
   });
 
-  return { result, readRobotsFile, pause };
+  return { result, readRobotsFile, checkPlainHttp, pause };
 };
 
 const scannedPaths = ({ scannedPages }: ScanResult): string[] =>
@@ -95,7 +101,11 @@ describe('runScan crawl', () => {
       const loadPage = siteOf({ '/': ['/a'], '/a': [] });
       const result = runScan({
         entry: { enteredAddress: 'example.com', candidates: [`${TARGET}/`], schemeTyped: true },
-        browser: { loadPage, readRobotsFile: () => Promise.resolve(NO_ROBOTS) },
+        browser: {
+          loadPage,
+          readRobotsFile: () => Promise.resolve(NO_ROBOTS),
+          checkPlainHttp: () => Promise.resolve('not-checked'),
+        },
       });
 
       await vi.advanceTimersByTimeAsync(999);
@@ -266,6 +276,43 @@ describe('runScan crawl', () => {
 
       await expect(result).resolves.toMatchObject({ outcome: 'Blocked', robotsFile: 'not-read' });
       expect(readRobotsFile).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('plain HTTP', () => {
+    it('asks once whether the Target sends plain HTTP on to HTTPS', async () => {
+      const { result, checkPlainHttp } = crawl(siteOf({ '/': ['/a'], '/a': [] }));
+
+      await result;
+
+      expect(checkPlainHttp).toHaveBeenCalledExactlyOnceWith(TARGET);
+    });
+
+    it('reports a Target that serves plain HTTP, once, against its entry page', async () => {
+      const loadPage = siteOf({ '/': ['/a'], '/a': [] });
+      const { findings } = await crawl(loadPage, { plainHttp: 'served-over-http' }).result;
+
+      expect(findings).toMatchObject([{ checkId: 'http-not-redirected', sightings: [{ pageAddress: `${TARGET}/` }] }]);
+    });
+
+    it('carries on when the question cannot be answered', async () => {
+      const { result } = crawl(siteOf({ '/': [] }), {
+        browser: {
+          loadPage: siteOf({ '/': [] }),
+          readRobotsFile: () => Promise.resolve(NO_ROBOTS),
+          checkPlainHttp: () => Promise.reject(new Error('boom')),
+        },
+      });
+
+      await expect(result).resolves.toMatchObject({ outcome: 'Complete', findings: [] });
+    });
+
+    it('does not ask when the Entered Address never answers', async () => {
+      const { result, checkPlainHttp } = crawl(siteOf({}));
+
+      await result;
+
+      expect(checkPlainHttp).not.toHaveBeenCalled();
     });
   });
 

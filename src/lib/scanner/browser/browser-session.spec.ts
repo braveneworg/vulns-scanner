@@ -23,7 +23,15 @@ const RUNTIME_ANSWERS = new Map<string, unknown>([
   ['window.Vue.version', 42],
 ]);
 
-const elementsFor = (selector: string): object[] => (selector.startsWith('script') ? scripts : anchors);
+const forms = [{ action: 'http://www.example.com/login' }, { action: 'https://www.example.com/search' }];
+
+const elementsFor = (selector: string): object[] => {
+  if (selector.startsWith('form')) {
+    return forms;
+  }
+
+  return selector.startsWith('script') ? scripts : anchors;
+};
 
 interface FakeResource {
   url: () => string;
@@ -59,11 +67,19 @@ const buildPage = (resources: FakeResource[] = []) => ({
       ? Promise.reject(new Error('ReferenceError'))
       : Promise.resolve(RUNTIME_ANSWERS.get(known));
   }),
-  locator: vi.fn((selector: string) =>
-    selector.startsWith('meta')
-      ? { all: () => Promise.resolve([metaTag("default-src 'self'"), metaTag(null)]) }
-      : { evaluateAll: <Result>(read: (elements: object[]) => Result) => Promise.resolve(read(elementsFor(selector))) }
-  ),
+  passwordFields: vi.fn().mockResolvedValue(1),
+  bodyText: vi.fn().mockResolvedValue('Welcome to the shop'),
+  locator: vi.fn(function locate(
+    this: { passwordFields: () => Promise<number>; bodyText: () => Promise<string> },
+    selector: string
+  ) {
+    return {
+      all: () => Promise.resolve([metaTag("default-src 'self'"), metaTag(null)]),
+      evaluateAll: <Result>(read: (elements: object[]) => Result) => Promise.resolve(read(elementsFor(selector))),
+      count: () => this.passwordFields(),
+      innerText: () => this.bodyText(),
+    };
+  }),
 });
 
 type FakePage = ReturnType<typeof buildPage>;
@@ -365,6 +381,203 @@ describe('openBrowserSession', () => {
       await loadPage('https://example.com/');
 
       expect([page.on.mock.calls.length, page.evaluate.mock.calls.length]).toEqual([0, 0]);
+    });
+  });
+
+  describe('recording what the remaining Checks need', () => {
+    it('records where each form submits to', async () => {
+      launchWith();
+      const { loadPage } = await openBrowserSession();
+
+      await expect(loadPage('https://example.com/')).resolves.toMatchObject({
+        observation: { formActions: ['http://www.example.com/login', 'https://www.example.com/search'] },
+      });
+    });
+
+    it('records whether the page has a password field', async () => {
+      launchWith();
+      const { loadPage } = await openBrowserSession();
+
+      await expect(loadPage('https://example.com/')).resolves.toMatchObject({
+        observation: { hasPasswordField: true },
+      });
+    });
+
+    it('records that a page has no password field', async () => {
+      const page = buildPage();
+
+      page.passwordFields.mockResolvedValue(0);
+      launchWith(page);
+      const { loadPage } = await openBrowserSession();
+
+      await expect(loadPage('https://example.com/')).resolves.toMatchObject({
+        observation: { hasPasswordField: false },
+      });
+    });
+
+    it('records the scripts that carry no integrity attribute', async () => {
+      const { page } = launchWith();
+      const { loadPage } = await openBrowserSession();
+
+      await expect(loadPage('https://example.com/')).resolves.toMatchObject({
+        observation: { scriptsLackingIntegrity: ['https://cdn.example.net/jquery-3.4.1.min.js'] },
+      });
+      expect(page.locator).toHaveBeenCalledWith('script[src]:not([integrity])');
+    });
+
+    it('records the text a visitor sees, cut off at 100,000 characters', async () => {
+      const page = buildPage();
+
+      page.bodyText.mockResolvedValue('x'.repeat(150_000));
+      launchWith(page);
+      const { loadPage } = await openBrowserSession();
+      const load = await loadPage('https://example.com/');
+
+      expect(load).toMatchObject({
+        observation: { visibleText: expect.toSatisfy((text: string) => text.length === 100_000) },
+      });
+    });
+
+    it('records no text for a page whose body cannot be read', async () => {
+      const page = buildPage();
+
+      page.bodyText.mockRejectedValue(new Error('Timeout 2000ms exceeded'));
+      launchWith(page);
+      const { loadPage } = await openBrowserSession();
+
+      await expect(loadPage('https://example.com/')).resolves.toMatchObject({ observation: { visibleText: '' } });
+    });
+
+    it('leaves the plain-HTTP question unanswered on the Observation, for the scan to fill in', async () => {
+      launchWith();
+      const { loadPage } = await openBrowserSession();
+
+      await expect(loadPage('https://example.com/')).resolves.toMatchObject({
+        observation: { plainHttp: 'not-checked' },
+      });
+    });
+  });
+
+  describe('looking inside script files for secrets and source maps', () => {
+    const APP = 'https://www.example.com/app.3f9c.js';
+    // Assembled at run time so that no credential-shaped text sits in this file.
+    const fakeKey = ['AK', 'IA', 'Z'.repeat(16)].join('');
+    const secretPatterns = [
+      { kind: 'AWS access key', source: 'AKIA[0-9A-Z]{16}' },
+      { kind: 'Broken', source: '(unclosed' },
+    ];
+
+    it('records a secret by kind, script and masked beginning only', async () => {
+      launchWith(buildPage([resource(APP, `var config={key:"${fakeKey}"};`)]));
+      const { loadPage } = await openBrowserSession({ secretPatterns });
+
+      await expect(loadPage('https://example.com/')).resolves.toMatchObject({
+        observation: { secretSightings: [{ kind: 'AWS access key', masked: 'AKIA…', scriptAddress: APP }] },
+      });
+    });
+
+    it('never lets the secret itself out of the browser', async () => {
+      launchWith(buildPage([resource(APP, `var config={key:"${fakeKey}"};`)]));
+      const { loadPage } = await openBrowserSession({ secretPatterns });
+
+      expect(JSON.stringify(await loadPage('https://example.com/'))).not.toContain(fakeKey);
+    });
+
+    it('records a secret once per script, however often it appears', async () => {
+      launchWith(buildPage([resource(APP, `a="${fakeKey}";b="${fakeKey}";`)]));
+      const { loadPage } = await openBrowserSession({ secretPatterns });
+
+      await expect(loadPage('https://example.com/')).resolves.toMatchObject({
+        observation: { secretSightings: [{}] },
+      });
+    });
+
+    it.each([
+      ['//# sourceMappingURL=app.3f9c.js.map', true],
+      ['//@ sourceMappingURL=app.3f9c.js.map\n', true],
+      ['var note = "see sourceMappingURL in the docs";', false],
+    ])('reads a script ending %j as pointing to a source map: %s', async (ending, pointsToMap) => {
+      launchWith(buildPage([resource(APP, `var a=1;\n${ending}`)]));
+      const { loadPage } = await openBrowserSession({ secretPatterns });
+
+      await expect(loadPage('https://example.com/')).resolves.toMatchObject({
+        observation: { sourceMapScripts: pointsToMap ? [APP] : [] },
+      });
+    });
+
+    it('looks inside scripts when given only secret patterns', async () => {
+      const { page } = launchWith(buildPage([resource(APP, 'var a=1;')]));
+      const { loadPage } = await openBrowserSession({ secretPatterns });
+
+      await loadPage('https://example.com/');
+
+      expect(page.on).toHaveBeenCalledOnce();
+    });
+  });
+
+  describe('asking whether plain HTTP is redirected', () => {
+    const httpAnswer = (status: number, location?: string) => ({
+      status: () => status,
+      headers: () => (location === undefined ? {} : { location }),
+    });
+
+    it('asks for the front page over HTTP without following redirects', async () => {
+      const { robotsGet } = launchWith();
+
+      robotsGet.mockResolvedValue(httpAnswer(301, 'https://example.com/'));
+      const { checkPlainHttp } = await openBrowserSession();
+
+      await checkPlainHttp('https://example.com');
+
+      expect(robotsGet).toHaveBeenCalledExactlyOnceWith('http://example.com/', {
+        failOnStatusCode: false,
+        maxRedirects: 0,
+        timeout: 15_000,
+      });
+    });
+
+    it.each([
+      [301, 'https://example.com/', 'redirects-to-https'],
+      [308, 'HTTPS://www.example.com/', 'redirects-to-https'],
+      [302, 'http://www.example.com/', 'served-over-http'],
+      [200, undefined, 'served-over-http'],
+      [404, undefined, 'unknown'],
+      [503, undefined, 'unknown'],
+    ])('reads a %i answer with Location %s as %s', async (status, location, behaviour) => {
+      const { robotsGet } = launchWith();
+
+      robotsGet.mockResolvedValue(httpAnswer(status, location));
+      const { checkPlainHttp } = await openBrowserSession();
+
+      await expect(checkPlainHttp('https://example.com')).resolves.toBe(behaviour);
+    });
+
+    it('answers unknown when nothing listens on plain HTTP', async () => {
+      const { robotsGet } = launchWith();
+
+      robotsGet.mockRejectedValue(new Error('connect ECONNREFUSED'));
+      const { checkPlainHttp } = await openBrowserSession();
+
+      await expect(checkPlainHttp('https://example.com')).resolves.toBe('unknown');
+    });
+
+    it('does not ask at all for a Target that was itself reached over HTTP', async () => {
+      const { robotsGet } = launchWith();
+      const { checkPlainHttp } = await openBrowserSession();
+
+      await expect(checkPlainHttp('http://example.com')).resolves.toBe('not-checked');
+      expect(robotsGet).not.toHaveBeenCalled();
+    });
+
+    it('keeps a non-standard HTTPS port out of the plain-HTTP address', async () => {
+      const { robotsGet } = launchWith();
+
+      robotsGet.mockResolvedValue(httpAnswer(200));
+      const { checkPlainHttp } = await openBrowserSession();
+
+      await checkPlainHttp('https://example.com:8443');
+
+      expect(robotsGet.mock.calls[0]?.[0]).toBe('http://example.com/');
     });
   });
 

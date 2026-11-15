@@ -40,6 +40,30 @@ export const TRANSPORT_CHECKS: Check[] = [
     examine: ({ httpsUnavailable }) => (httpsUnavailable ? [] : null),
   },
   {
+    id: 'http-script-on-https-page',
+    area: 'Transport',
+    title: 'HTTPS page loads scripts over HTTP',
+    severity: 'High',
+    explanation:
+      'The page is served over HTTPS but asks for a script over HTTP. Whoever can alter that request controls code that runs in the page; browsers that block it leave the page broken instead.',
+    remediation: 'Load every script over HTTPS.',
+    examine: ({ pageAddress, scriptAddresses }) => {
+      const overHttp = scriptAddresses.filter((address) => address.startsWith('http:'));
+
+      return pageAddress.startsWith('https:') && overHttp.length > 0 ? overHttp : null;
+    },
+  },
+  {
+    id: 'http-not-redirected',
+    area: 'Transport',
+    title: 'HTTP not redirected to HTTPS',
+    severity: 'Medium',
+    explanation:
+      'The Target offers HTTPS but also answers a plain HTTP request for its front page without redirecting it, so a visitor who types the address without https:// stays on an unprotected connection.',
+    remediation: 'Redirect every HTTP request to the same address over HTTPS.',
+    examine: ({ plainHttp }) => (plainHttp === 'served-over-http' ? [] : null),
+  },
+  {
     id: 'missing-hsts',
     area: 'Transport',
     title: 'Missing HSTS header',

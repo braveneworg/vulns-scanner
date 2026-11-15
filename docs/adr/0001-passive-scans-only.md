@@ -16,6 +16,14 @@ scanning any site is the point of the product.
   does not, so link-following obeys `robots.txt`. Reading `robots.txt` is the
   single permitted request to a path nothing linked to. The entry page is always
   scanned because the user asked for it directly.
+- One more request is made that no page linked to: the Target's front page
+  over plain HTTP, once, without following redirects, to see whether a visitor
+  who types the address without `https://` is sent on to HTTPS. That is the
+  request such a visitor's browser makes, so it stays within a Passive Scan.
+- Looking for secrets and source maps is done by reading script files the
+  page already loaded. A source map a script points to is never requested: a
+  visitor's browser does not fetch it, so the Finding says the pointer was
+  seen, not that the map was read.
 - The scan never disguises itself or works around bot protection. A Target that
   challenges, refuses, or rate-limits the scan gets a Blocked Outcome, not a
   retry. Do not add stealth tooling to "improve coverage".
