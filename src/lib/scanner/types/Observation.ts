@@ -44,6 +44,11 @@ export interface Observation {
   statusCode: number;
   /** Headers of the page's own response. A name may repeat. */
   responseHeaders: ResponseHeader[];
+  /**
+   * Set-Cookie values of the redirects that led to the page, for the hops on
+   * the page's own origin. The page's own are in `responseHeaders`.
+   */
+  redirectSetCookies: string[];
   /** Policies the page declares with `<meta http-equiv="Content-Security-Policy">`. */
   metaContentSecurityPolicies: string[];
   /** Addresses of the scripts the page loaded from files, as the browser resolved them. */

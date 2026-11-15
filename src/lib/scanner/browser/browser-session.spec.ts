@@ -8,10 +8,19 @@ interface ContextOptions {
   ignoreHTTPSErrors: boolean;
 }
 
+const redirectResponse = {
+  url: () => 'https://www.example.com/',
+  headersArray: () => Promise.resolve([{ name: 'Set-Cookie', value: 'sid=abc; Path=/' }]),
+};
+
+/** The page's response, reached through one redirect of the Target's own that set a cookie. */
 const fakeResponse = {
   url: () => 'https://www.example.com/home',
   status: () => 200,
   headersArray: () => Promise.resolve([{ name: 'Server', value: 'nginx' }]),
+  request: () => ({
+    redirectedFrom: () => ({ response: () => Promise.resolve(redirectResponse), redirectedFrom: () => null }),
+  }),
 };
 
 const metaTag = (content: string | null) => ({ getAttribute: () => Promise.resolve(content) });
@@ -190,6 +199,15 @@ describe('openBrowserSession', () => {
           certificateProblem: null,
           httpsUnavailable: false,
         },
+      });
+    });
+
+    it('records the cookies the Target set on a redirect that led to the page', async () => {
+      launchWith();
+      const { loadPage } = await openBrowserSession();
+
+      await expect(loadPage('https://example.com/')).resolves.toMatchObject({
+        observation: { redirectSetCookies: ['sid=abc; Path=/'] },
       });
     });
 
