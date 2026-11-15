@@ -21,7 +21,8 @@ scanning any site is the point of the product.
   who types the address without `https://` is sent on to HTTPS. That is the
   request such a visitor's browser makes, so it stays within a Passive Scan.
 - Looking for secrets and source maps is done by reading script files the
-  page already loaded. A source map a script points to is never requested: a
+  page already loaded, and for secrets also the scripts written into the page
+  itself. Neither sends a request. A source map a script points to is never requested: a
   visitor's browser does not fetch it, so the Finding says the pointer was
   seen, not that the map was read.
 - The scan never disguises itself or works around bot protection. A Target that

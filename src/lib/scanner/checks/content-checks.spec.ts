@@ -18,6 +18,18 @@ describe('page content Checks', () => {
     });
   });
 
+  describe('secrets in the page’s inline scripts', () => {
+    it('reports a secret written into the page itself, saying it was inline', () => {
+      const observation = buildObservation({
+        secretSightings: [{ kind: 'AWS access key', masked: 'AKIA…', scriptAddress: null }],
+      });
+
+      expect(evidenceFor(observation, 'secret-in-javascript')).toEqual([
+        'AWS access key beginning AKIA… in an inline script of the page',
+      ]);
+    });
+  });
+
   describe('forms over HTTP', () => {
     it('reports a form that submits to an HTTP address at High', () => {
       const observation = buildObservation({ formActions: ['https://example.com/ok', 'http://example.com/login'] });

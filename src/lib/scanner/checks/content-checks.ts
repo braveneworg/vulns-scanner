@@ -44,7 +44,10 @@ export const CONTENT_CHECKS: Check[] = [
       'Revoke the credential now, issue a new one, and keep it on the server instead of in code sent to browsers.',
     examine: ({ secretSightings }) =>
       orNull(
-        secretSightings.map(({ kind, masked, scriptAddress }) => `${kind} beginning ${masked} in ${scriptAddress}`)
+        secretSightings.map(
+          ({ kind, masked, scriptAddress }) =>
+            `${kind} beginning ${masked} in ${scriptAddress ?? 'an inline script of the page'}`
+        )
       ),
   },
   {

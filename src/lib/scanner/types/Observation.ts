@@ -11,14 +11,15 @@ export interface ContentMatch {
 }
 
 /**
- * A secret found in a script file. Only its kind and a masked fragment are
- * ever recorded: the secret itself never leaves the browser.
+ * A secret found in a script. Only its kind and a masked fragment are ever
+ * recorded: the secret itself never leaves the browser.
  */
 export interface SecretSighting {
   kind: string;
   /** The first few characters, then an ellipsis. */
   masked: string;
-  scriptAddress: string;
+  /** The script file it was in, or null when it was in a script written into the page itself. */
+  scriptAddress: string | null;
 }
 
 /**
@@ -51,9 +52,12 @@ export interface Observation {
   runtimeValues: RuntimeValue[];
   /** Libraries recognised inside the page's script files, for the patterns the scan asked the browser to look for. */
   contentMatches: ContentMatch[];
-  /** Script files that were too large or took too long to look inside. */
+  /**
+   * Script files that were too large or took too long to look inside. The
+   * page's own address stands for its inline scripts when those were.
+   */
   unexaminedScripts: string[];
-  /** Secrets recognised inside the page's script files, masked. */
+  /** Secrets recognised inside the page's script files and inline scripts, masked. */
   secretSightings: SecretSighting[];
   /** Script files that end by pointing to a source map. */
   sourceMapScripts: string[];

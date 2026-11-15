@@ -25,9 +25,16 @@ const RUNTIME_ANSWERS = new Map<string, unknown>([
 
 const forms = [{ action: 'http://www.example.com/login' }, { action: 'https://www.example.com/search' }];
 
+/** The page's inline scripts. Empty unless a test fills it; emptied again after each test. */
+const inlineScripts: { textContent: string | null }[] = [];
+
 const elementsFor = (selector: string): object[] => {
   if (selector.startsWith('form')) {
     return forms;
+  }
+
+  if (selector === 'script:not([src])') {
+    return inlineScripts;
   }
 
   return selector.startsWith('script') ? scripts : anchors;
@@ -136,6 +143,10 @@ const launchWith = (page: FakePage = buildPage()) => {
 };
 
 describe('openBrowserSession', () => {
+  afterEach(() => {
+    inlineScripts.length = 0;
+  });
+
   it('launches a headless browser', async () => {
     launchWith();
 
@@ -529,6 +540,88 @@ describe('openBrowserSession', () => {
 
       await expect(loadPage('https://example.com/')).resolves.toMatchObject({
         observation: { sourceMapScripts: pointsToMap ? [APP] : [] },
+      });
+    });
+
+    describe('in inline scripts', () => {
+      it('records a secret written into the page itself, with no script address', async () => {
+        inlineScripts.push({ textContent: `window.config={key:"${fakeKey}"};` });
+        launchWith();
+        const { loadPage } = await openBrowserSession({ secretPatterns });
+
+        await expect(loadPage('https://example.com/')).resolves.toMatchObject({
+          observation: { secretSightings: [{ kind: 'AWS access key', masked: 'AKIA…', scriptAddress: null }] },
+        });
+      });
+
+      it('never lets that secret out of the browser either', async () => {
+        inlineScripts.push({ textContent: `window.config={key:"${fakeKey}"};` });
+        launchWith();
+        const { loadPage } = await openBrowserSession({ secretPatterns });
+
+        expect(JSON.stringify(await loadPage('https://example.com/'))).not.toContain(fakeKey);
+      });
+
+      it('reads every inline script of the page, skipping an empty one', async () => {
+        inlineScripts.push({ textContent: 'var a=1;' }, { textContent: null }, { textContent: `k="${fakeKey}"` });
+        launchWith();
+        const { loadPage } = await openBrowserSession({ secretPatterns });
+
+        await expect(loadPage('https://example.com/')).resolves.toMatchObject({
+          observation: { secretSightings: [{ scriptAddress: null }] },
+        });
+      });
+
+      it('lists secrets from script files and from the page together', async () => {
+        inlineScripts.push({ textContent: `k="${fakeKey}"` });
+        launchWith(buildPage([resource(APP, `var config={key:"${fakeKey}"};`)]));
+        const { loadPage } = await openBrowserSession({ secretPatterns });
+
+        await expect(loadPage('https://example.com/')).resolves.toMatchObject({
+          observation: { secretSightings: [{ scriptAddress: APP }, { scriptAddress: null }] },
+        });
+      });
+
+      it('does not mistake library text in an inline script for a bundled library', async () => {
+        inlineScripts.push({ textContent: '/*! jQuery v3.4.1 */' });
+        launchWith();
+        const { loadPage } = await openBrowserSession({
+          secretPatterns,
+          contentPatterns: [String.raw`jQuery v(\d+\.\d+\.\d+)`],
+        });
+
+        await expect(loadPage('https://example.com/')).resolves.toMatchObject({
+          observation: { contentMatches: [] },
+        });
+      });
+
+      it('opens no blank page for a page with no inline script text', async () => {
+        const { contexts } = launchWith();
+        const { loadPage } = await openBrowserSession({ secretPatterns });
+
+        await loadPage('https://example.com/');
+
+        expect(contexts[0]?.newPage).toHaveBeenCalledOnce();
+      });
+
+      it('does not read inline scripts at all when given no secret patterns', async () => {
+        inlineScripts.push({ textContent: `k="${fakeKey}"` });
+        const { contexts } = launchWith();
+        const { loadPage } = await openBrowserSession({ contentPatterns: ['x(1)'] });
+
+        await loadPage('https://example.com/');
+
+        expect(contexts[0]?.newPage).toHaveBeenCalledOnce();
+      });
+
+      it('says so when the page’s inline scripts are too large to look inside', async () => {
+        inlineScripts.push({ textContent: 'x'.repeat(5_000_001) });
+        launchWith();
+        const { loadPage } = await openBrowserSession({ secretPatterns });
+
+        await expect(loadPage('https://example.com/')).resolves.toMatchObject({
+          observation: { unexaminedScripts: ['https://www.example.com/home'], secretSightings: [] },
+        });
       });
     });
 
