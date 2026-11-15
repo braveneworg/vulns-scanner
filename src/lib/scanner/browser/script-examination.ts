@@ -2,8 +2,10 @@ import 'server-only';
 
 import type { BrowserContext, Page, Response } from 'playwright-core';
 
-import type { ContentMatch, Observation, SecretSighting } from '@/lib/scanner/types/Observation';
+import type { ContentMatch } from '@/lib/scanner/types/ContentMatch';
+import type { Observation } from '@/lib/scanner/types/Observation';
 import type { SecretPattern } from '@/lib/scanner/types/SecretPattern';
+import type { SecretSighting } from '@/lib/scanner/types/SecretSighting';
 
 /**
  * Looking inside the script files a page loads: for libraries bundled into

@@ -1,37 +1,8 @@
-export interface ResponseHeader {
-  name: string;
-  value: string;
-}
-
-/** Recognisable text of a library found inside a script file, reported by the pattern that found it. */
-export interface ContentMatch {
-  pattern: string;
-  version: string;
-  scriptAddress: string;
-}
-
-/**
- * A secret found in a script. Only its kind and a masked fragment are ever
- * recorded: the secret itself never leaves the browser.
- */
-export interface SecretSighting {
-  kind: string;
-  /** The first few characters, then an ellipsis. */
-  masked: string;
-  /** The script file it was in, or null when it was in a script written into the page itself. */
-  scriptAddress: string | null;
-}
-
-/**
- * What the Target does with a plain-HTTP request for its front page. Recorded
- * on the entry page only; every other Observation says `not-checked`.
- */
-export type PlainHttpBehaviour = 'redirects-to-https' | 'served-over-http' | 'unknown' | 'not-checked';
-
-export interface RuntimeValue {
-  expression: string;
-  value: string;
-}
+import type { ContentMatch } from './ContentMatch';
+import type { PlainHttpBehaviour } from './PlainHttpBehaviour';
+import type { ResponseHeader } from './ResponseHeader';
+import type { RuntimeValue } from './RuntimeValue';
+import type { SecretSighting } from './SecretSighting';
 
 /**
  * The record of everything a scan saw while loading one Scanned Page. Checks

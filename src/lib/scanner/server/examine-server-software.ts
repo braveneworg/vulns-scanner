@@ -3,8 +3,8 @@ import 'server-only';
 import { mostSeriousFirst } from '@/lib/scanner/most-serious-first';
 import type { ComponentFinding } from '@/lib/scanner/types/Finding';
 import type { Observation } from '@/lib/scanner/types/Observation';
-import type { ServerSoftwareRecord } from '@/lib/scanner/types/ScanResult';
 import { LOOKUP_UNAVAILABLE, type ServerAdvisoryLookup, type ServerLookup } from '@/lib/scanner/types/ServerLookup';
+import type { ServerSoftwareRecord } from '@/lib/scanner/types/ServerSoftwareRecord';
 
 import { detectServerSoftware, type ServerSoftware } from './server-software';
 

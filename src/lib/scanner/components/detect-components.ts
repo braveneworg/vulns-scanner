@@ -1,6 +1,7 @@
 import { mostSeriousFirst } from '@/lib/scanner/most-serious-first';
 import type { Library } from '@/lib/scanner/types/AdvisorySet';
-import type { ComponentFinding, Sighting } from '@/lib/scanner/types/Finding';
+import type { DetectedComponent } from '@/lib/scanner/types/DetectedComponent';
+import type { ComponentFinding } from '@/lib/scanner/types/Finding';
 import type { Observation } from '@/lib/scanner/types/Observation';
 
 import { isVersionInRange } from './version-compare';
@@ -12,13 +13,6 @@ import { isVersionInRange } from './version-compare';
  * text the Target supplied. Addresses are length-capped before any pattern
  * runs, and a value only counts if it looks like a version.
  */
-
-/** Third-party software whose identity and version the scan established from the Target's responses. */
-export interface DetectedComponent {
-  name: string;
-  version: string;
-  sightings: Sighting[];
-}
 
 interface LibraryMatcher {
   name: string;

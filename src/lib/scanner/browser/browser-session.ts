@@ -3,8 +3,12 @@ import 'server-only';
 import { type Browser, type BrowserContext, chromium, type Page, type Response } from 'playwright-core';
 
 import { isClientErrorStatus, isRedirectStatus, isSuccessStatus } from '@/lib/http-status';
-import type { Observation, PlainHttpBehaviour, RuntimeValue } from '@/lib/scanner/types/Observation';
-import type { PageLoad, RobotsFile, ScanBrowser } from '@/lib/scanner/types/PageLoader';
+import type { Observation } from '@/lib/scanner/types/Observation';
+import type { PageLoad } from '@/lib/scanner/types/PageLoad';
+import type { PlainHttpBehaviour } from '@/lib/scanner/types/PlainHttpBehaviour';
+import type { RobotsFile } from '@/lib/scanner/types/RobotsFile';
+import type { RuntimeValue } from '@/lib/scanner/types/RuntimeValue';
+import type { ScanBrowser } from '@/lib/scanner/types/ScanBrowser';
 import type { SecretPattern } from '@/lib/scanner/types/SecretPattern';
 
 import { describeLoadFailure, type LoadFailure } from './load-failure';
