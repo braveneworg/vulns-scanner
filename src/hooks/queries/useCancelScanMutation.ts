@@ -1,12 +1,12 @@
 import { useMutation, type UseMutationResult } from '@tanstack/react-query';
 
-const NOT_FOUND = 404;
+import { HTTP_STATUS } from '@/lib/http-status';
 
 const cancelScan = async (): Promise<void> => {
   const response = await fetch('/api/scans/current', { method: 'DELETE' });
 
   // 404 means the scan ended on its own before the request arrived, which is what was wanted.
-  if (!response.ok && response.status !== NOT_FOUND) {
+  if (!response.ok && response.status !== HTTP_STATUS.notFound) {
     throw new Error('The scan could not be cancelled.');
   }
 };

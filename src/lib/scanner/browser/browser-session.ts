@@ -2,6 +2,7 @@ import 'server-only';
 
 import { type Browser, type BrowserContext, chromium, type Page, type Response } from 'playwright-core';
 
+import { isClientErrorStatus, isRedirectStatus, isSuccessStatus } from '@/lib/http-status';
 import type { Observation, PlainHttpBehaviour, RuntimeValue } from '@/lib/scanner/types/Observation';
 import type { PageLoad, RobotsFile, ScanBrowser } from '@/lib/scanner/types/PageLoader';
 
@@ -194,14 +195,14 @@ const readRobots = async (context: BrowserContext, target: string): Promise<Robo
     });
     const status = response.status();
 
-    if (status >= 200 && status < 300) {
+    if (isSuccessStatus(status)) {
       const text = await response.text();
 
       return { status: 'found', text: text.slice(0, ROBOTS_MAX_LENGTH) };
     }
 
     // A client error means there is no robots.txt to obey. Anything else means it could not be read.
-    return status >= 400 && status < 500 ? { status: 'missing' } : { status: 'unavailable' };
+    return isClientErrorStatus(status) ? { status: 'missing' } : { status: 'unavailable' };
   } catch {
     return { status: 'unavailable' };
   }
@@ -228,11 +229,11 @@ const askOverPlainHttp = async (context: BrowserContext, target: string): Promis
     const status = response.status();
     const location = response.headers().location ?? '';
 
-    if (status >= 300 && status < 400) {
+    if (isRedirectStatus(status)) {
       return location.toLowerCase().startsWith('https:') ? 'redirects-to-https' : 'served-over-http';
     }
 
-    return status >= 200 && status < 300 ? 'served-over-http' : 'unknown';
+    return isSuccessStatus(status) ? 'served-over-http' : 'unknown';
   } catch {
     // Nothing listening on port 80 is not a Weakness; it is simply not known.
     return 'unknown';

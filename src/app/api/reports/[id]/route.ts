@@ -1,3 +1,4 @@
+import { HTTP_STATUS } from '@/lib/http-status';
 import { createReportRepository } from '@/lib/repositories/ReportRepository';
 
 /**
@@ -24,9 +25,9 @@ export async function GET(_request: Request, { params }: RouteContext<'/api/repo
     const reportHtml = await createReportRepository().readHtml(id);
 
     return reportHtml === null
-      ? plainText('There is no such Report.', 404)
-      : new Response(reportHtml, { status: 200, headers: REPORT_HEADERS });
+      ? plainText('There is no such Report.', HTTP_STATUS.notFound)
+      : new Response(reportHtml, { status: HTTP_STATUS.ok, headers: REPORT_HEADERS });
   } catch {
-    return plainText('The Report could not be read.', 500);
+    return plainText('The Report could not be read.', HTTP_STATUS.internalServerError);
   }
 }

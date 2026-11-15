@@ -1,0 +1,30 @@
+import { isClientErrorStatus, isRedirectStatus, isSuccessStatus } from './http-status';
+
+describe('http-status', () => {
+  it.each([
+    [199, false],
+    [200, true],
+    [299, true],
+    [300, false],
+  ])('isSuccessStatus(%i) is %s', (status, expected) => {
+    expect(isSuccessStatus(status)).toBe(expected);
+  });
+
+  it.each([
+    [299, false],
+    [300, true],
+    [399, true],
+    [400, false],
+  ])('isRedirectStatus(%i) is %s', (status, expected) => {
+    expect(isRedirectStatus(status)).toBe(expected);
+  });
+
+  it.each([
+    [399, false],
+    [400, true],
+    [499, true],
+    [500, false],
+  ])('isClientErrorStatus(%i) is %s', (status, expected) => {
+    expect(isClientErrorStatus(status)).toBe(expected);
+  });
+});

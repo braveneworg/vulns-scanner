@@ -154,6 +154,7 @@ describe('the measured source set', () => {
       'src/hooks/use-mobile.ts',
       'src/lib/actions/recheck-report.ts',
       'src/lib/actions/start-scan.ts',
+      'src/lib/http-status.ts',
       'src/lib/query-keys.ts',
       'src/lib/repositories/AdvisoryRepository.ts',
       'src/lib/repositories/ReportRepository.ts',
