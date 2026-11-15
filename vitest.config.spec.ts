@@ -188,9 +188,11 @@ describe('the measured source set', () => {
       'src/lib/utils.ts',
       'src/lib/validation/active-scan.ts',
       'src/lib/validation/entered-address.ts',
+      'src/lib/validation/local-request.ts',
       'src/lib/validation/nvd-response.ts',
       'src/lib/validation/retire-repository.ts',
       'src/lib/validation/scan-result.ts',
+      'src/proxy.ts',
     ]);
   });
 });
