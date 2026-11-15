@@ -67,10 +67,10 @@ describe('recheckReport', () => {
     vi.useRealTimers();
   });
 
-  it('says how many Findings the Report has now and how current the Advisory data is', async () => {
+  it('says how current the Advisory data it was re-checked against is', async () => {
     await expect(recheckReport({ reportId: REPORT_ID })).resolves.toEqual({
       success: true,
-      data: { findingCount: 1, advisoriesAsOf: '2027-03-01T00:00:00Z' },
+      data: { advisoriesAsOf: '2027-03-01T00:00:00Z' },
     });
   });
 

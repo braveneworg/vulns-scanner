@@ -22,7 +22,7 @@ const progressIs = (scannedPages: number | null): void => {
 const REPORT_ID = '20261114T100000123Z-example.com';
 const scanned: StartScanResult = {
   success: true,
-  data: { reportId: REPORT_ID, outcome: 'Complete', findingCount: 2 },
+  data: { reportId: REPORT_ID },
 };
 
 const submit = async (typed: string, onReportReady = vi.fn()) => {
@@ -164,7 +164,7 @@ describe('ScanForm', () => {
   });
 
   describe('when the scan was cancelled', () => {
-    const cancelled: StartScanResult = { success: false, cancelled: true, error: 'The scan was cancelled.' };
+    const cancelled: StartScanResult = { success: false, reason: 'cancelled', error: 'The scan was cancelled.' };
 
     it('says so plainly, not as an error', async () => {
       vi.mocked(startScan).mockResolvedValue(cancelled);
@@ -188,7 +188,7 @@ describe('ScanForm', () => {
 
   describe('when the scan cannot be run', () => {
     it('shows the error the server gave', async () => {
-      vi.mocked(startScan).mockResolvedValue({ success: false, error: 'A scan is already running.' });
+      vi.mocked(startScan).mockResolvedValue({ success: false, reason: 'failed', error: 'A scan is already running.' });
 
       await submit('example.com');
 
@@ -204,7 +204,7 @@ describe('ScanForm', () => {
     });
 
     it('does not open a Report', async () => {
-      vi.mocked(startScan).mockResolvedValue({ success: false, error: 'A scan is already running.' });
+      vi.mocked(startScan).mockResolvedValue({ success: false, reason: 'failed', error: 'A scan is already running.' });
 
       const onReportReady = await submit('example.com');
 
@@ -212,7 +212,7 @@ describe('ScanForm', () => {
     });
 
     it('lets the user try again', async () => {
-      vi.mocked(startScan).mockResolvedValue({ success: false, error: 'A scan is already running.' });
+      vi.mocked(startScan).mockResolvedValue({ success: false, reason: 'failed', error: 'A scan is already running.' });
 
       await submit('example.com');
 

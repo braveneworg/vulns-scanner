@@ -53,7 +53,7 @@ export const ScanForm = ({ onReportReady = openInThisTab }: ScanFormProps) => {
 
         if (result.success) {
           onReportReady(`/api/reports/${result.data.reportId}`);
-        } else if (result.cancelled) {
+        } else if (result.reason === 'cancelled') {
           setScanNotice(result.error);
         } else {
           setScanError(result.error);

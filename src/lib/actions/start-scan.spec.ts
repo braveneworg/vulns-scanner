@@ -74,10 +74,10 @@ describe('startScan', () => {
   });
 
   describe('with a valid Entered Address', () => {
-    it('returns the saved Report’s id, the Outcome and the number of Findings', async () => {
+    it('returns the saved Report’s id, which is all the form needs to open it', async () => {
       await expect(startScan({ enteredAddress: 'example.com' })).resolves.toEqual({
         success: true,
-        data: { reportId: REPORT_ID, outcome: 'Complete', findingCount: 1 },
+        data: { reportId: REPORT_ID },
       });
     });
 
@@ -93,10 +93,12 @@ describe('startScan', () => {
     it('saves a Report for an Unreachable scan too', async () => {
       browserAnswering({ kind: 'unreachable', reason: 'Nothing answers at that name.' });
 
-      await expect(startScan({ enteredAddress: 'example.com' })).resolves.toMatchObject({
-        success: true,
-        data: { outcome: 'Unreachable', findingCount: 0 },
-      });
+      await startScan({ enteredAddress: 'example.com' });
+
+      expect(save).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ outcome: 'Unreachable' }),
+        expect.any(String)
+      );
     });
 
     it('has the browser ask each page for the library versions the Advisory data knows how to read', async () => {
@@ -177,6 +179,7 @@ describe('startScan', () => {
     it('gives the reason', async () => {
       await expect(startScan({ enteredAddress: 'ftp://example.com' })).resolves.toEqual({
         success: false,
+        reason: 'failed',
         error: 'Only http and https addresses can be scanned.',
       });
     });
@@ -197,6 +200,7 @@ describe('startScan', () => {
 
       await expect(startScan({ enteredAddress: 'example.org' })).resolves.toEqual({
         success: false,
+        reason: 'failed',
         error: 'A scan is already running. Wait for it to finish.',
       });
 
@@ -257,7 +261,7 @@ describe('startScan', () => {
     it('says so, as a cancellation rather than a failure', async () => {
       await expect(cancelMidScan()).resolves.toEqual({
         success: false,
-        cancelled: true,
+        reason: 'cancelled',
         error: 'The scan was cancelled.',
       });
     });
@@ -300,6 +304,7 @@ describe('startScan', () => {
 
       await expect(startScan({ enteredAddress: 'example.com' })).resolves.toEqual({
         success: false,
+        reason: 'failed',
         error:
           'The headless browser is not installed. Run "pnpm exec playwright-core install chromium-headless-shell" and try again.',
       });
@@ -310,6 +315,7 @@ describe('startScan', () => {
 
       await expect(startScan({ enteredAddress: 'example.com' })).resolves.toEqual({
         success: false,
+        reason: 'failed',
         error: 'The scan could not be completed. Try again.',
       });
       expect(openBrowserSession).not.toHaveBeenCalled();
@@ -320,6 +326,7 @@ describe('startScan', () => {
 
       await expect(startScan({ enteredAddress: 'example.com' })).resolves.toEqual({
         success: false,
+        reason: 'failed',
         error: 'The scan could not be completed. Try again.',
       });
     });
