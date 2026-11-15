@@ -31,6 +31,7 @@ const buildResult = (overrides: Partial<ScanResult> = {}): ScanResult => ({
   ],
   pageBudget: 25,
   pagesAskedToAvoid: 0,
+  pagesNotLoaded: 0,
   robotsFile: 'missing',
   advisorySource: 'Retire.js repository',
   advisoriesAsOf: '2026-11-11T21:21:53Z',
@@ -121,6 +122,15 @@ describe('ReportRepository', () => {
 
     it('returns null for a malformed id', async () => {
       await expect(repository.readResult('../secret')).resolves.toBeNull();
+    });
+
+    it('reads a result saved before pages that did not load were counted, as having none', async () => {
+      const { pagesNotLoaded: _added, ...older } = buildResult();
+      const id = await repository.save(buildResult(), '<!doctype html>');
+
+      await writeFile(path.join(directory, 'reports', `${id}.json`), JSON.stringify(older));
+
+      await expect(repository.readResult(id)).resolves.toMatchObject({ pagesNotLoaded: 0 });
     });
 
     it('returns null when the saved file is no longer a valid result', async () => {

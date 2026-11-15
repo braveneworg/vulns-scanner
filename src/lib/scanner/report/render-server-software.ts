@@ -1,16 +1,13 @@
 import type { ComponentFinding } from '@/lib/scanner/types/Finding';
 import type { ScanResult, ServerSoftwareRecord } from '@/lib/scanner/types/ScanResult';
 
-import { escapeHtml, renderAdvisory, renderSightings } from './report-parts';
+import { escapeHtml, renderAdvisoryList, renderSightings } from './report-parts';
 
 /**
  * Server software a Target announced is reported at lower Confidence than a
  * library the scan read from served code, and the Report must not present the
  * two as if they were equally trustworthy (ADR 0004).
  */
-
-/** A banner such as `Apache/2.4.41` can match a hundred Advisories; the first ones matter most. */
-const MAX_ADVISORIES_SHOWN = 20;
 
 const WHY_UNCONFIRMED =
   'This rests on a version the Target reported about itself in a response header. The scan did not see the software: the version may be patched, incomplete or false, and many Advisories apply only when a particular module is enabled.';
@@ -23,11 +20,6 @@ const distributionCaveat = (distribution: string | null | undefined): string =>
   distribution == null
     ? ''
     : `<p>The banner names ${escapeHtml(distribution)}. Distributions fix vulnerabilities in the software they ship without changing this version number, so some or all of these may already be fixed.</p>`;
-
-const describeHiddenAdvisories = (total: number): string =>
-  total > MAX_ADVISORIES_SHOWN
-    ? `<p>The ${MAX_ADVISORIES_SHOWN} listed first are shown; ${total - MAX_ADVISORIES_SHOWN} more are not listed here.</p>`
-    : '';
 
 /** An Unconfirmed Finding for server software, with the reasons it is Unconfirmed in plain words. */
 export const renderServerSoftware = (
@@ -44,9 +36,7 @@ export const renderServerSoftware = (
   <p>${count} this version of ${escapeHtml(component)}.</p>
   <p>${WHY_UNCONFIRMED}</p>
   ${distributionCaveat(record?.distribution)}
-  <ul class="advisories">${advisories.slice(0, MAX_ADVISORIES_SHOWN).map(renderAdvisory).join('')}
-  </ul>
-  ${describeHiddenAdvisories(advisories.length)}
+  ${renderAdvisoryList(advisories)}
   <p><strong>What to do:</strong> Check the installed ${escapeHtml(component)} against these Advisories, and update it if it is unpatched.</p>
   ${renderSightings(sightings)}
 </article>`;

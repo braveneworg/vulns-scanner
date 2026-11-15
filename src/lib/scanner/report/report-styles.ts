@@ -48,6 +48,8 @@ code { display: block; margin-top: 0.25rem; padding: 0.3rem 0.5rem; background: 
 .advisories li { border-left: 3px solid var(--accent); padding: 0.3rem 0 0.3rem 0.75rem; margin-bottom: 0.5rem; }
 .advisories .severity { color: var(--accent); font-weight: 600; }
 .advisories .address, .advisory-facts { display: block; color: var(--muted); font-size: 0.85rem; }
+details { margin: 0.5rem 0; }
+summary { cursor: pointer; font-weight: 600; }
 .partial { border: 1px dashed var(--high); border-radius: 6px; padding: 0.5rem 0.75rem; }
 .coverage { color: var(--muted); }
 .coverage h2, .coverage h3 { color: var(--ink); }

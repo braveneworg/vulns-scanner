@@ -37,9 +37,35 @@ const advisoryFacts = ({ identifiers, range, knownExploitedSince }: Advisory): s
     .filter((fact) => fact !== '')
     .join(' ');
 
-export const renderAdvisory = (advisory: Advisory): string => `
+const renderAdvisory = (advisory: Advisory): string => `
     <li class="severity-${advisory.severity.toLowerCase()}">
       <span class="severity">${advisory.severity}</span> ${escapeHtml(advisory.summary)}
       <span class="advisory-facts">${escapeHtml(advisoryFacts(advisory))}</span>
       ${advisory.references.map((reference) => `<span class="address">${escapeHtml(reference)}</span>`).join('\n      ')}
     </li>`;
+
+/** A banner such as `Apache/2.4.41` can match a hundred Advisories; the first ones matter most. */
+const MAX_ADVISORIES_IN_VIEW = 20;
+
+const renderAdvisoryItems = (
+  advisories: Advisory[]
+): string => `<ul class="advisories">${advisories.map(renderAdvisory).join('')}
+  </ul>`;
+
+/**
+ * Every Advisory of a Finding, in the order given. A Finding carries every
+ * Advisory that matches, so none is left out: past the first few, the rest are
+ * folded away under a count, which needs no script to open.
+ */
+export const renderAdvisoryList = (advisories: Advisory[]): string => {
+  const folded = advisories.slice(MAX_ADVISORIES_IN_VIEW);
+  const inView = renderAdvisoryItems(advisories.slice(0, MAX_ADVISORIES_IN_VIEW));
+
+  return folded.length === 0
+    ? inView
+    : `${inView}
+  <details>
+    <summary>${folded.length} more ${folded.length === 1 ? 'Advisory' : 'Advisories'}</summary>
+    ${renderAdvisoryItems(folded)}
+  </details>`;
+};

@@ -8,7 +8,7 @@ import { SEVERITIES } from '@/lib/scanner/types/Severity';
 
 import { formatScanTime } from './format-scan-time';
 import { renderServerCoverage, renderServerSoftware } from './render-server-software';
-import { escapeHtml, renderAdvisory, renderSightings } from './report-parts';
+import { escapeHtml, renderAdvisoryList, renderSightings } from './report-parts';
 import { REPORT_STYLES } from './report-styles';
 
 const REPORT_POLICY = "default-src 'none'; style-src 'unsafe-inline'";
@@ -99,8 +99,7 @@ const renderComponent = ({
   <h3>${escapeHtml(component)} ${escapeHtml(version)}</h3>
   <p class="labels"><span class="severity">${severity}</span> <span>${confidence}</span> <span>Component</span></p>
   <p>${advisories.length} published ${advisories.length === 1 ? 'Advisory covers' : 'Advisories cover'} this version of ${escapeHtml(component)}.</p>
-  <ul class="advisories">${advisories.map(renderAdvisory).join('')}
-  </ul>
+  ${renderAdvisoryList(advisories)}
   <p><strong>What to do:</strong> Update ${escapeHtml(component)} to ${escapeHtml(fixedVersion(advisories))} or later.</p>
   ${renderSightings(sightings)}
 </article>`;
@@ -114,17 +113,26 @@ const renderFinding = (finding: Finding, result: ScanResult): string => {
   return finding.confidence === 'Confirmed' ? renderComponent(finding) : renderServerSoftware(finding, result);
 };
 
-const renderNoFindings = (outcome: Outcome): string =>
-  outcome === 'Complete'
-    ? '<p>No Findings. That does not mean the Target is safe: see the Coverage Statement for what this scan could not see.</p>'
-    : '<p>Nothing was reported for the pages examined, but the scan did not examine the whole Target.</p>';
+const NOT_A_CLEAN_BILL =
+  'That does not mean the Target is safe: see the Coverage Statement for what this scan could not see.';
+
+const renderNoFindings = ({ outcome, robotsFile }: ScanResult): string => {
+  if (outcome !== 'Complete') {
+    return '<p>Nothing was reported for the pages examined, but the scan did not examine the whole Target.</p>';
+  }
+
+  // Complete, but of one page: an unreadable robots.txt means no link was followed.
+  return robotsFile === 'unavailable'
+    ? `<p>No Findings on the entry page, the only page examined: the Target’s robots.txt could not be read, so no links were followed. ${NOT_A_CLEAN_BILL}</p>`
+    : `<p>No Findings. ${NOT_A_CLEAN_BILL}</p>`;
+};
 
 const renderFindings = (result: ScanResult): string => {
   const { outcome, findings } = result;
 
   if (findings.length === 0) {
     // A scan that was stopped early has no result to state, not an empty one.
-    return STOPPED_EARLY.includes(outcome) ? '' : `<section><h2>Findings</h2>${renderNoFindings(outcome)}</section>`;
+    return STOPPED_EARLY.includes(outcome) ? '' : `<section><h2>Findings</h2>${renderNoFindings(result)}</section>`;
   }
 
   const partialNote = STOPPED_EARLY.includes(outcome)
@@ -221,6 +229,21 @@ const renderComponentCoverage = ({
   ${recheckNote}`;
 };
 
+/** What the scan set out to examine and did not: pages past the Page Budget, and pages that did not load. */
+const describeUnexaminedPages = ({ outcome, pagesNotLoaded }: ScanResult): string => {
+  const cutShort =
+    outcome === 'Cut Short'
+      ? '<p>The scan stopped at its Page Budget with links still unvisited, so the pages it did not reach are not covered.</p>'
+      : '';
+  const pages =
+    pagesNotLoaded === 1
+      ? '1 linked page did not load and was'
+      : `${pagesNotLoaded} linked pages did not load and were`;
+  const notLoaded = pagesNotLoaded === 0 ? '' : `<p>${pages} not examined.</p>`;
+
+  return `${cutShort}${notLoaded}`;
+};
+
 const renderCoverage = (result: ScanResult): string => {
   const { scannedPages, checksPerformed, pageBudget } = result;
   const pageCount = `${scannedPages.length} Scanned ${scannedPages.length === 1 ? 'Page' : 'Pages'}`;
@@ -229,6 +252,7 @@ const renderCoverage = (result: ScanResult): string => {
 <section class="coverage">
   <h2>Coverage Statement</h2>
   <p>${pageCount} examined, of a Page Budget of ${pageBudget}.</p>
+  ${describeUnexaminedPages(result)}
   ${describeRobots(result)}
   <ul>
     ${scannedPages.map(({ address }) => `<li class="address">${escapeHtml(address)}</li>`).join('\n    ')}

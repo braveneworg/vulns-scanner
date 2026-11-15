@@ -51,6 +51,8 @@ export interface ScanResult {
   pageBudget: number;
   /** Linked pages the Target's robots.txt asked crawlers to stay out of; none were requested. */
   pagesAskedToAvoid: number;
+  /** Linked pages the scan requested that did not load, so were not examined. */
+  pagesNotLoaded: number;
   robotsFile: RobotsFileStatus;
   /** Name of the Advisory data used, or null when components were not checked. */
   advisorySource: string | null;
