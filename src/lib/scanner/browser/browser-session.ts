@@ -212,12 +212,15 @@ const readRobots = async (context: BrowserContext, target: string): Promise<Robo
  * Asks for the Target's front page over plain HTTP, as a visitor who typed the
  * address without `https://` would, and reports whether the Target sends them
  * on to HTTPS. Redirects are not followed: the first answer is the answer.
+ *
+ * A Target that is itself a plain-HTTP origin has already answered: the scan
+ * loaded its entry page over HTTP and was not sent on to HTTPS.
  */
 const askOverPlainHttp = async (context: BrowserContext, target: string): Promise<PlainHttpBehaviour> => {
   const { protocol, hostname } = new URL(target);
 
   if (protocol !== 'https:') {
-    return 'not-checked';
+    return 'served-over-http';
   }
 
   try {

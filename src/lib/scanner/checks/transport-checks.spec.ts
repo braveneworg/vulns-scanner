@@ -81,6 +81,28 @@ describe('transport Checks', () => {
       });
     });
 
+    it('reports a Target whose pages are themselves served over plain HTTP', () => {
+      const observation = buildObservation({ pageAddress: HTTP_PAGE, plainHttp: 'served-over-http' });
+
+      expect(findingIds(observation)).toContain('http-not-redirected');
+    });
+
+    it('is silent when the Target offers no HTTPS at all, which is its own Finding', () => {
+      const observation = buildObservation({
+        pageAddress: HTTP_PAGE,
+        plainHttp: 'served-over-http',
+        httpsUnavailable: true,
+      });
+
+      expect(findingIds(observation)).not.toContain('http-not-redirected');
+    });
+
+    it('does not claim the Target offers HTTPS, which the scan may not know', () => {
+      const finding = findingFor(buildObservation({ plainHttp: 'served-over-http' }), 'http-not-redirected');
+
+      expect(finding?.explanation).not.toMatch(/offers HTTPS/);
+    });
+
     it.each(['redirects-to-https', 'unknown', 'not-checked'] as const)(
       'is silent when plain HTTP is %s',
       (plainHttp) => {

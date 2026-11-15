@@ -561,11 +561,19 @@ describe('openBrowserSession', () => {
       await expect(checkPlainHttp('https://example.com')).resolves.toBe('unknown');
     });
 
-    it('does not ask at all for a Target that was itself reached over HTTP', async () => {
+    it('answers served-over-http for a Target that was itself reached over HTTP', async () => {
+      launchWith();
+      const { checkPlainHttp } = await openBrowserSession();
+
+      await expect(checkPlainHttp('http://example.com')).resolves.toBe('served-over-http');
+    });
+
+    it('makes no further request to learn that: loading the entry page already showed it', async () => {
       const { robotsGet } = launchWith();
       const { checkPlainHttp } = await openBrowserSession();
 
-      await expect(checkPlainHttp('http://example.com')).resolves.toBe('not-checked');
+      await checkPlainHttp('http://example.com');
+
       expect(robotsGet).not.toHaveBeenCalled();
     });
 

@@ -59,9 +59,10 @@ export const TRANSPORT_CHECKS: Check[] = [
     title: 'HTTP not redirected to HTTPS',
     severity: 'Medium',
     explanation:
-      'The Target offers HTTPS but also answers a plain HTTP request for its front page without redirecting it, so a visitor who types the address without https:// stays on an unprotected connection.',
+      'The Target answers a plain HTTP request for its front page without redirecting it to HTTPS, so a visitor who types the address without https:// stays on a connection that can be read and altered in transit.',
     remediation: 'Redirect every HTTP request to the same address over HTTPS.',
-    examine: ({ plainHttp }) => (plainHttp === 'served-over-http' ? [] : null),
+    // A Target that offers no HTTPS at all has nothing to redirect to; "No HTTPS available" says so.
+    examine: ({ plainHttp, httpsUnavailable }) => (plainHttp === 'served-over-http' && !httpsUnavailable ? [] : null),
   },
   {
     id: 'missing-hsts',
