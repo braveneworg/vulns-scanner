@@ -26,8 +26,14 @@ enabled.
 - Front-end detection uses four of the repository's signature kinds: the
   address a script is served from, its file name, expressions evaluated in the
   running page, and text inside script files. The last is what finds a library
-  bundled into a Target's own code. Its hash and syntax-tree signatures, and
-  its list of backdoored scripts, are not used.
+  bundled into a Target's own code. Its hash and syntax-tree signatures are
+  not used.
+- Its list of backdoored scripts is not read either. The Check for a script
+  from a compromised source keeps the same domains in the catalogue, because
+  the repository's patterns match only the bare domain over HTTPS
+  (`^https://bootcdn.net/`) and the scripts were served from `cdn.` hosts. A
+  refreshed copy can therefore name a domain the Check does not know;
+  `data/advisories/README.md` says to look.
 - File-content signatures are third-party regular expressions run over script
   text the Target controls. One of them took 203 seconds on a 2.4 MB file
   written to make it backtrack; ordinary 3 MB bundles take about a quarter of

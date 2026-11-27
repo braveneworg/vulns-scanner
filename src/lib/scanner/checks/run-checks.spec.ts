@@ -26,8 +26,8 @@ describe('runChecks', () => {
     }
   );
 
-  it('holds the twenty Checks that were planned', () => {
-    expect(CHECK_CATALOGUE).toHaveLength(20);
+  it('holds the 21 Checks of the catalogue', () => {
+    expect(CHECK_CATALOGUE).toHaveLength(21);
   });
 
   it('reports only the Weakness a page shows, across every area of the catalogue', () => {
