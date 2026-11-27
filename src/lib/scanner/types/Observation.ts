@@ -41,6 +41,8 @@ export interface Observation {
   scriptsLackingIntegrity: string[];
   /** Where each form on the page submits to, as the browser resolved it. */
   formActions: string[];
+  /** Where each form that asks for a password and is set to submit with GET submits to. */
+  passwordFormsUsingGet: string[];
   hasPasswordField: boolean;
   /** The text a visitor sees on the page, cut off at a fixed length. */
   visibleText: string;

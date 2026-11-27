@@ -47,10 +47,19 @@ const DEFAULT_FORMS = [form('http://www.example.com/login'), form('/search')];
 /** The page's forms. A test may replace them; they are put back after each test. */
 const forms = [...DEFAULT_FORMS];
 
+const PASSWORD_FORM_USING_GET = 'form[method="get" i]:has(input[type="password" i])';
+
+/** The forms that ask for a password and for GET. None unless a test adds one; emptied again after each test. */
+const passwordFormsUsingGet: ReturnType<typeof form>[] = [];
+
 /** The page's inline scripts. Empty unless a test fills it; emptied again after each test. */
 const inlineScripts: { textContent: string | null }[] = [];
 
 const elementsFor = (selector: string): object[] => {
+  if (selector === PASSWORD_FORM_USING_GET) {
+    return passwordFormsUsingGet;
+  }
+
   if (selector.startsWith('form')) {
     return forms;
   }
@@ -167,6 +176,7 @@ const launchWith = (page: FakePage = buildPage()) => {
 describe('openBrowserSession', () => {
   afterEach(() => {
     inlineScripts.length = 0;
+    passwordFormsUsingGet.length = 0;
     forms.splice(0, forms.length, ...DEFAULT_FORMS);
   });
 
@@ -482,6 +492,34 @@ describe('openBrowserSession', () => {
       await expect(loadPage('https://example.com/')).resolves.toMatchObject({
         observation: { formActions: ['https://www.example.com/search'] },
       });
+    });
+
+    it('records where each form that asks for a password and for GET submits to', async () => {
+      passwordFormsUsingGet.push(form('/login'));
+      launchWith();
+      const { loadPage } = await openBrowserSession();
+
+      await expect(loadPage('https://example.com/')).resolves.toMatchObject({
+        observation: { passwordFormsUsingGet: ['https://www.example.com/login'] },
+      });
+    });
+
+    it('records none for a page whose password forms do not ask for GET', async () => {
+      launchWith();
+      const { loadPage } = await openBrowserSession();
+
+      await expect(loadPage('https://example.com/')).resolves.toMatchObject({
+        observation: { passwordFormsUsingGet: [] },
+      });
+    });
+
+    it('looks only for a form that says GET, in any letter case, and holds a password field', async () => {
+      const { page } = launchWith();
+      const { loadPage } = await openBrowserSession();
+
+      await loadPage('https://example.com/');
+
+      expect(page.locator).toHaveBeenCalledWith('form[method="get" i]:has(input[type="password" i])');
     });
 
     it('records whether the page has a password field', async () => {
