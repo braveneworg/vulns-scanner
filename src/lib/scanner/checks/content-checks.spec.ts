@@ -4,28 +4,29 @@ import { buildObservation } from '@/lib/scanner/test-utils/observation-fixture';
 const HTTP_PAGE = 'http://example.com/';
 
 describe('page content Checks', () => {
-  describe('secrets in served JavaScript', () => {
+  describe('secrets in script files', () => {
     it('reports a secret at High by kind, masked fragment and script', () => {
       const observation = buildObservation({
         secretSightings: [{ kind: 'AWS access key', masked: 'AKIA…', scriptAddress: 'https://example.com/app.js' }],
       });
 
-      expect(findingFor(observation, 'secret-in-javascript')).toMatchObject({
+      expect(findingFor(observation, 'secret-in-served-code')).toMatchObject({
         area: 'Page content',
+        title: 'Secret in served code',
         severity: 'High',
         sightings: [{ evidence: ['AWS access key beginning AKIA… in https://example.com/app.js'] }],
       });
     });
   });
 
-  describe('secrets in the page’s inline scripts', () => {
-    it('reports a secret written into the page itself, saying it was inline', () => {
+  describe('secrets in the page’s own HTML', () => {
+    it('reports a secret written into the page itself, saying so', () => {
       const observation = buildObservation({
         secretSightings: [{ kind: 'AWS access key', masked: 'AKIA…', scriptAddress: null }],
       });
 
-      expect(evidenceFor(observation, 'secret-in-javascript')).toEqual([
-        'AWS access key beginning AKIA… in an inline script of the page',
+      expect(evidenceFor(observation, 'secret-in-served-code')).toEqual([
+        'AWS access key beginning AKIA… in the page’s own HTML',
       ]);
     });
   });

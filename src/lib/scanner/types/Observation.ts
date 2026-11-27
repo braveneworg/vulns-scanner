@@ -30,10 +30,10 @@ export interface Observation {
   contentMatches: ContentMatch[];
   /**
    * Script files that were too large or took too long to look inside. The
-   * page's own address stands for its inline scripts when those were.
+   * page's own address stands for its own HTML when that was.
    */
   unexaminedScripts: string[];
-  /** Secrets recognised inside the page's script files and inline scripts, masked. */
+  /** Secrets recognised inside the page's script files and its own HTML, masked. */
   secretSightings: SecretSighting[];
   /** Script files that end by pointing to a source map. */
   sourceMapScripts: string[];

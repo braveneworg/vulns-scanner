@@ -55,7 +55,7 @@ export interface BrowserSessionOptions {
   runtimeExpressions?: string[];
   /** Regular-expression sources to look for inside the script files a page loads. */
   contentPatterns?: string[];
-  /** Kinds of secret to look for inside those script files and the page's inline scripts. */
+  /** Kinds of secret to look for inside those script files and the page's own HTML. */
   secretPatterns?: SecretPattern[];
 }
 

@@ -1,6 +1,7 @@
 import { chromium } from 'playwright-core';
 
 import { openBrowserSession } from './browser-session';
+import { readUnseenSource } from './page-source';
 
 vi.mock('playwright-core', () => ({ chromium: { launch: vi.fn() } }));
 
@@ -52,8 +53,15 @@ const PASSWORD_FORM_USING_GET = 'form[method="get" i]:has(input[type="password" 
 /** The forms that ask for a password and for GET. None unless a test adds one; emptied again after each test. */
 const passwordFormsUsingGet: ReturnType<typeof form>[] = [];
 
-/** The page's inline scripts. Empty unless a test fills it; emptied again after each test. */
-const inlineScripts: { textContent: string | null }[] = [];
+/** What an empty page holds besides the text a visitor reads. */
+const EMPTY_PAGE = '<html>\n<head>\n<body>';
+
+/**
+ * What the Scanned Page answers when asked for the parts of its own HTML a
+ * visitor does not read: the text, null when it is too long, or an error when
+ * the page cannot be asked. A test sets it; it is put back after each test.
+ */
+const unseen: { source: string | Error | null } = { source: EMPTY_PAGE };
 
 const elementsFor = (selector: string): object[] => {
   if (selector === PASSWORD_FORM_USING_GET) {
@@ -62,10 +70,6 @@ const elementsFor = (selector: string): object[] => {
 
   if (selector.startsWith('form')) {
     return forms;
-  }
-
-  if (selector === 'script:not([src])') {
-    return inlineScripts;
   }
 
   return selector.startsWith('script') ? scripts : anchors;
@@ -105,6 +109,11 @@ const buildPage = (resources: FakeResource[] = [], failedRequests: FakeFailedReq
   // Stands in for the page. A function is run with its argument, as the browser would run it;
   // a string is answered by which known expression it contains.
   evaluate: vi.fn((source: string | PageFunction, argument?: unknown) => {
+    // The one question put to the Scanned Page's own document, which a fake page does not have.
+    if (source === readUnseenSource) {
+      return unseen.source instanceof Error ? Promise.reject(unseen.source) : Promise.resolve(unseen.source);
+    }
+
     if (typeof source === 'function') {
       return Promise.resolve(source(argument));
     }
@@ -175,7 +184,7 @@ const launchWith = (page: FakePage = buildPage()) => {
 
 describe('openBrowserSession', () => {
   afterEach(() => {
-    inlineScripts.length = 0;
+    unseen.source = EMPTY_PAGE;
     passwordFormsUsingGet.length = 0;
     forms.splice(0, forms.length, ...DEFAULT_FORMS);
   });
@@ -633,9 +642,9 @@ describe('openBrowserSession', () => {
       });
     });
 
-    describe('in inline scripts', () => {
+    describe('in the page’s own HTML', () => {
       it('records a secret written into the page itself, with no script address', async () => {
-        inlineScripts.push({ textContent: `window.config={key:"${fakeKey}"};` });
+        unseen.source = `<script>window.config={key:"${fakeKey}"};`;
         launchWith();
         const { loadPage } = await openBrowserSession({ secretPatterns });
 
@@ -645,25 +654,29 @@ describe('openBrowserSession', () => {
       });
 
       it('never lets that secret out of the browser either', async () => {
-        inlineScripts.push({ textContent: `window.config={key:"${fakeKey}"};` });
+        unseen.source = `<script>window.config={key:"${fakeKey}"};`;
         launchWith();
         const { loadPage } = await openBrowserSession({ secretPatterns });
 
         expect(JSON.stringify(await loadPage('https://example.com/'))).not.toContain(fakeKey);
       });
 
-      it('reads every inline script of the page, skipping an empty one', async () => {
-        inlineScripts.push({ textContent: 'var a=1;' }, { textContent: null }, { textContent: `k="${fakeKey}"` });
+      it.each([
+        ['a comment', `<!-- staging key: ${fakeKey} -->`],
+        ['an attribute', `<div id="app" data-page="{"props":{"key":"${fakeKey}"}}">`],
+        ['a hidden field', `<input type="hidden" name="key" value="${fakeKey}">`],
+      ])('records a secret left in %s', async (_description, source) => {
+        unseen.source = `<html>\n<body>\n${source}`;
         launchWith();
         const { loadPage } = await openBrowserSession({ secretPatterns });
 
         await expect(loadPage('https://example.com/')).resolves.toMatchObject({
-          observation: { secretSightings: [{ scriptAddress: null }] },
+          observation: { secretSightings: [{ kind: 'AWS access key', masked: 'AKIA…', scriptAddress: null }] },
         });
       });
 
       it('lists secrets from script files and from the page together', async () => {
-        inlineScripts.push({ textContent: `k="${fakeKey}"` });
+        unseen.source = `<script>k="${fakeKey}"`;
         launchWith(buildPage([resource(APP, `var config={key:"${fakeKey}"};`)]));
         const { loadPage } = await openBrowserSession({ secretPatterns });
 
@@ -672,8 +685,8 @@ describe('openBrowserSession', () => {
         });
       });
 
-      it('does not mistake library text in an inline script for a bundled library', async () => {
-        inlineScripts.push({ textContent: '/*! jQuery v3.4.1 */' });
+      it('does not mistake library text in the page for a bundled library', async () => {
+        unseen.source = '<script>/*! jQuery v3.4.1 */';
         launchWith();
         const { loadPage } = await openBrowserSession({
           secretPatterns,
@@ -685,28 +698,53 @@ describe('openBrowserSession', () => {
         });
       });
 
-      it('opens no blank page for a page with no inline script text', async () => {
-        const { contexts } = launchWith();
+      it('asks the page for the parts of its HTML a visitor does not read, and for no more than 5 MB', async () => {
+        const { page } = launchWith();
         const { loadPage } = await openBrowserSession({ secretPatterns });
 
         await loadPage('https://example.com/');
 
-        expect(contexts[0]?.newPage).toHaveBeenCalledOnce();
+        expect(page.evaluate).toHaveBeenCalledWith(readUnseenSource, 5_000_000);
       });
 
-      it('does not read inline scripts at all when given no secret patterns', async () => {
-        inlineScripts.push({ textContent: `k="${fakeKey}"` });
-        const { contexts } = launchWith();
+      it('does not read the page’s own HTML at all when given no secret patterns', async () => {
+        unseen.source = `<script>k="${fakeKey}"`;
+        const { page } = launchWith();
         const { loadPage } = await openBrowserSession({ contentPatterns: ['x(1)'] });
 
         await loadPage('https://example.com/');
 
-        expect(contexts[0]?.newPage).toHaveBeenCalledOnce();
+        expect(page.evaluate).not.toHaveBeenCalled();
       });
 
-      it('says so when the page’s inline scripts are too large to look inside', async () => {
-        inlineScripts.push({ textContent: 'x'.repeat(5_000_001) });
+      it('says so when the page’s own HTML is too large to look inside', async () => {
+        unseen.source = null;
         launchWith();
+        const { loadPage } = await openBrowserSession({ secretPatterns });
+
+        await expect(loadPage('https://example.com/')).resolves.toMatchObject({
+          observation: { unexaminedScripts: ['https://www.example.com/home'], secretSightings: [] },
+        });
+      });
+
+      it('says so when the page’s own HTML cannot be read', async () => {
+        unseen.source = new Error('Execution context was destroyed');
+        launchWith();
+        const { loadPage } = await openBrowserSession({ secretPatterns });
+
+        await expect(loadPage('https://example.com/')).resolves.toMatchObject({
+          observation: { unexaminedScripts: ['https://www.example.com/home'], secretSightings: [] },
+        });
+      });
+
+      it('says so when the matching fails inside the browser', async () => {
+        unseen.source = `<script>k="${fakeKey}"`;
+        const page = buildPage();
+
+        page.evaluate.mockImplementation((source: unknown) =>
+          source === readUnseenSource ? Promise.resolve(unseen.source) : Promise.reject(new Error('Target closed'))
+        );
+        launchWith(page);
         const { loadPage } = await openBrowserSession({ secretPatterns });
 
         await expect(loadPage('https://example.com/')).resolves.toMatchObject({

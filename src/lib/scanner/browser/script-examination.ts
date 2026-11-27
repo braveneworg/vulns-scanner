@@ -7,12 +7,15 @@ import type { Observation } from '@/lib/scanner/types/Observation';
 import type { SecretPattern } from '@/lib/scanner/types/SecretPattern';
 import type { SecretSighting } from '@/lib/scanner/types/SecretSighting';
 
+import { readUnseenSource } from './page-source';
+
 /**
  * Looking inside the script files a page loads: for libraries bundled into
- * them, for secrets, and for a pointer to a source map. Scripts written into
- * the page itself are looked inside too, for secrets only. The text is controlled
- * by the Target and some of the patterns are third-party, so all of it runs in
- * a blank page of the browser, never in this process (ADR 0003).
+ * them, for secrets, and for a pointer to a source map. The page's own HTML is
+ * looked inside too, for secrets only: its inline scripts, comments and
+ * attributes, but not the text a visitor reads. The text is controlled by the
+ * Target and some of the patterns are third-party, so all of the matching runs
+ * in a blank page of the browser, never in this process (ADR 0003).
  */
 
 const MAX_SCRIPT_LENGTH = 5_000_000;
@@ -21,8 +24,6 @@ const MAX_SCRIPT_LENGTH = 5_000_000;
  * to make one pattern backtrack was measured at over three minutes.
  */
 const MATCH_TIMEOUT_MS = 3000;
-
-const INLINE_SCRIPT_SELECTOR = 'script:not([src])';
 
 export interface ScriptPatterns {
   /** Sources that capture a library's version from recognisable text in its code. */
@@ -150,36 +151,29 @@ const examineScriptFiles = async (responses: Response[], options: ExamineOptions
   return observed;
 };
 
-type InlineObservations = Pick<ScriptObservations, 'secretSightings' | 'unexaminedScripts'>;
+type PageSourceObservations = Pick<ScriptObservations, 'secretSightings' | 'unexaminedScripts'>;
 
-const NOTHING_INLINE: InlineObservations = { secretSightings: [], unexaminedScripts: [] };
+const NOTHING_IN_PAGE: PageSourceObservations = { secretSightings: [], unexaminedScripts: [] };
 
 /**
- * Looks for secrets in the scripts written into the page itself, all at once.
- * A secret sighted here has no script address. When the text is too large or
- * too slow to look inside, the page's own address is listed as unexamined.
+ * Looks for secrets in the page's own HTML: its inline scripts, comments and
+ * attributes, all at once. A secret sighted here has no script address. When
+ * the HTML is too large, cannot be read, or is too slow to look inside, the
+ * page's own address is listed as unexamined.
  */
-const examineInlineScripts = async (
+const examinePageSource = async (
   page: Page,
   pageAddress: string,
   options: ExamineOptions
-): Promise<InlineObservations> => {
+): Promise<PageSourceObservations> => {
   if (options.secretPatterns.length === 0) {
-    return NOTHING_INLINE;
+    return NOTHING_IN_PAGE;
   }
 
-  const texts = await page
-    .locator(INLINE_SCRIPT_SELECTOR)
-    .evaluateAll((scripts) => scripts.map((script) => script.textContent ?? ''));
-  const text = texts.join('\n');
-
-  if (text.trim() === '') {
-    return NOTHING_INLINE;
-  }
-
-  // Library patterns are for script files: an inline script has no address to report a match by.
-  const examination =
-    text.length > MAX_SCRIPT_LENGTH ? null : await inspectInSandbox(text, { ...options, contentPatterns: [] });
+  // A page that has gone away mid-scan is a page not examined, not a failed scan.
+  const source = await page.evaluate(readUnseenSource, MAX_SCRIPT_LENGTH).catch(() => null);
+  // Library patterns are for script files: the page's own HTML has no script address to report a match by.
+  const examination = source === null ? null : await inspectInSandbox(source, { ...options, contentPatterns: [] });
 
   return examination === null
     ? { secretSightings: [], unexaminedScripts: [pageAddress] }
@@ -197,13 +191,13 @@ export interface PageScripts {
   responses: Response[];
 }
 
-/** Looks inside the script files a page loaded and the scripts written into the page itself. */
+/** Looks inside the script files a page loaded and the page's own HTML. */
 export const examineScripts = async (
   { page, pageAddress, responses }: PageScripts,
   options: ExamineOptions
 ): Promise<ScriptObservations> => {
   const fromFiles = await examineScriptFiles(responses, options);
-  const fromPage = await examineInlineScripts(page, pageAddress, options);
+  const fromPage = await examinePageSource(page, pageAddress, options);
 
   return {
     ...fromFiles,

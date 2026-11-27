@@ -67,19 +67,19 @@ const isFromCompromisedSource = (address: string): boolean => {
 
 export const CONTENT_CHECKS: Check[] = [
   {
-    id: 'secret-in-javascript',
+    id: 'secret-in-served-code',
     area: 'Page content',
-    title: 'Secret in served JavaScript',
+    title: 'Secret in served code',
     severity: 'High',
     explanation:
-      'A script the Target serves to every visitor contains what looks like a credential. Anyone can read it and use it. Only its kind and first characters are shown here.',
+      'Code the Target serves to every visitor — a script file, or a script, comment or attribute in the page’s own HTML — contains what looks like a credential. Anyone can read it and use it. Only its kind and first characters are shown here.',
     remediation:
       'Revoke the credential now, issue a new one, and keep it on the server instead of in code sent to browsers.',
     examine: ({ secretSightings }) =>
       orNull(
         secretSightings.map(
           ({ kind, masked, scriptAddress }) =>
-            `${kind} beginning ${masked} in ${scriptAddress ?? 'an inline script of the page'}`
+            `${kind} beginning ${masked} in ${scriptAddress ?? 'the page’s own HTML'}`
         )
       ),
   },
