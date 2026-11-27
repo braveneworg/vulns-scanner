@@ -32,6 +32,39 @@ const examineScriptIntegrity = ({ pageAddress, scriptsLackingIntegrity }: Observ
   );
 };
 
+/**
+ * Domains known to have served malicious code to the visitors of pages that
+ * loaded scripts from them: polyfill.io after it changed hands in 2024, the
+ * CDNs traced to the same operator, and the domains their code fetched more
+ * from. They are the ones the Retire.js repository lists as backdoored, kept
+ * here as domains because its patterns match only the bare name over HTTPS
+ * and the scripts were served from `cdn.` hosts.
+ */
+const COMPROMISED_SOURCES: readonly string[] = [
+  'polyfill.io',
+  'bootcdn.net',
+  'bootcss.com',
+  'staticfile.net',
+  'staticfile.org',
+  'googie-anaiytics.com',
+  'kuurza.com',
+  'unionadjs.com',
+  'xhsbpza.com',
+  'union.macoms.la',
+  'newcrbpc.com',
+];
+
+/** True for a script served by one of those domains or by any name under one. */
+const isFromCompromisedSource = (address: string): boolean => {
+  if (!URL.canParse(address)) {
+    return false;
+  }
+
+  const { hostname } = new URL(address);
+
+  return COMPROMISED_SOURCES.some((domain) => hostname === domain || hostname.endsWith(`.${domain}`));
+};
+
 export const CONTENT_CHECKS: Check[] = [
   {
     id: 'secret-in-javascript',
@@ -49,6 +82,16 @@ export const CONTENT_CHECKS: Check[] = [
             `${kind} beginning ${masked} in ${scriptAddress ?? 'an inline script of the page'}`
         )
       ),
+  },
+  {
+    id: 'script-from-compromised-source',
+    area: 'Page content',
+    title: 'Script loaded from a compromised source',
+    severity: 'High',
+    explanation:
+      'The page runs a script from a domain known to have served malicious code to the visitors of pages that loaded scripts from it. Whoever controls that domain controls code that runs in this page.',
+    remediation: 'Remove the script, or serve a reviewed copy of it from the Target’s own origin.',
+    examine: ({ scriptAddresses }) => orNull([...new Set(scriptAddresses.filter(isFromCompromisedSource))]),
   },
   {
     id: 'form-submits-over-http',

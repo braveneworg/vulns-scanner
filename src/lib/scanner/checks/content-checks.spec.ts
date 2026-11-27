@@ -88,6 +88,52 @@ describe('page content Checks', () => {
     });
   });
 
+  describe('scripts from a compromised source', () => {
+    const CHECK = 'script-from-compromised-source';
+
+    it('reports a script loaded from polyfill.io at High, by its address', () => {
+      const observation = buildObservation({
+        scriptAddresses: ['https://example.com/app.js', 'https://cdn.polyfill.io/v3/polyfill.min.js'],
+      });
+
+      expect(findingFor(observation, CHECK)).toMatchObject({
+        area: 'Page content',
+        severity: 'High',
+        confidence: 'Confirmed',
+        sightings: [{ evidence: ['https://cdn.polyfill.io/v3/polyfill.min.js'] }],
+      });
+    });
+
+    it.each([
+      'https://polyfill.io/v3/polyfill.min.js',
+      'http://cdn.polyfill.io/v2/polyfill.js',
+      'https://CDN.Polyfill.io/v3/polyfill.min.js',
+      'https://cdn.bootcdn.net/ajax/libs/jquery/3.6.0/jquery.min.js',
+      'https://cdn.bootcss.com/jquery/3.4.1/jquery.min.js',
+      'https://cdn.staticfile.net/vue/2.6.14/vue.min.js',
+      'https://cdn.staticfile.org/react/18.2.0/umd/react.production.min.js',
+      'https://www.googie-anaiytics.com/ga.js',
+    ])('recognises %s', (scriptAddress) => {
+      expect(findingIds(buildObservation({ scriptAddresses: [scriptAddress] }))).toContain(CHECK);
+    });
+
+    it.each([
+      ['a host that only ends with the same letters', 'https://notpolyfill.io/v3/polyfill.min.js'],
+      ['a host that only starts with the name', 'https://polyfill.io.example.com/polyfill.min.js'],
+      ['another origin’s copy of the same file', 'https://cdnjs.cloudflare.com/polyfill/v3/polyfill.min.js'],
+      ['a file that is merely named after it', 'https://example.com/vendor/polyfill.io.js'],
+      ['text that is not an address', 'polyfill.io'],
+    ])('is silent about %s', (_description, scriptAddress) => {
+      expect(findingIds(buildObservation({ scriptAddresses: [scriptAddress] }))).not.toContain(CHECK);
+    });
+
+    it('lists a script once, however often the page loads it', () => {
+      const address = 'https://cdn.polyfill.io/v3/polyfill.min.js';
+
+      expect(evidenceFor(buildObservation({ scriptAddresses: [address, address] }), CHECK)).toEqual([address]);
+    });
+  });
+
   describe('scripts without an integrity hash', () => {
     it('reports a third-party script with no integrity attribute at Low', () => {
       const observation = buildObservation({

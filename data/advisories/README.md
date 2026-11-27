@@ -26,3 +26,8 @@ gh api "repos/RetireJS/retire.js/commits?path=repository/jsrepository-v3.json&pe
 
 Then update `commit`, `asOf` and `fetchedAt` in the meta file and run the
 gate: the repository spec fails if the new copy no longer matches the schema.
+
+Last, read the new copy's `backdoored` list. The scanner does not load it
+(ADR 0004): the domains are kept as `COMPROMISED_SOURCES` in
+`src/lib/scanner/checks/content-checks.ts`, so a domain that is new in the
+list has to be added there by hand.
