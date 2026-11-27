@@ -1,6 +1,6 @@
 # Agent & Contributor Guidelines
 
-Last updated: 2026-10-10
+Last updated: 2026-11-27
 
 <!-- BEGIN:nextjs-agent-rules -->
 
@@ -67,13 +67,14 @@ per lesson. Never preload them all. Before starting work that matches a
 category, read every file in that category's directory, recursing into any
 subdirectories:
 
-| Category        | Load before                                      |
-| --------------- | ------------------------------------------------ |
-| `git-workflow/` | branching, committing, pushing, PRs, code review |
-| `react-nextjs/` | UI components, dynamic imports, Radix, bundling  |
-| `testing/`      | writing or debugging unit tests, vitest mocks    |
-| `tooling/`      | shell-heavy work, lint config, stress-repro runs |
-| `validation/`   | Zod schemas, validating external input           |
+| Category        | Load before                                       |
+| --------------- | ------------------------------------------------- |
+| `browser/`      | code or patterns that run in the headless browser |
+| `git-workflow/` | branching, committing, pushing, PRs, code review  |
+| `react-nextjs/` | UI components, dynamic imports, Radix, bundling   |
+| `testing/`      | writing or debugging unit tests, vitest mocks     |
+| `tooling/`      | shell-heavy work, lint config, stress-repro runs  |
+| `validation/`   | Zod schemas, validating external input            |
 
 When corrected — or when you catch your own mistake — add the lesson as a new
 file in the matching category (create a new category directory if none fits)
