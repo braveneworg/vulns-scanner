@@ -1,9 +1,9 @@
 import type { SecretPattern } from '@/lib/scanner/types/SecretPattern';
 
 /**
- * The kinds of secret the scan looks for inside script files and inline scripts. Each is a
- * credential with a fixed, recognisable shape that has no business in code
- * sent to browsers. Keys that are public by design are left out on purpose:
+ * The kinds of secret the scan looks for inside script files and the page's
+ * own HTML. Each is a credential with a fixed, recognisable shape that has no
+ * business in code sent to browsers. Keys that are public by design are left out on purpose:
  * Google API keys and Stripe publishable keys appear in most sites that use
  * those services, and flagging them would bury the real ones. So are shapes
  * that ordinary text shares: a pattern that needs the words around it to tell
