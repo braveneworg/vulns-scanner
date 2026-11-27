@@ -35,3 +35,21 @@ batching edits made the two steps feel like one.
   did. Decide which, and say so, before moving on.
 - This holds for pure refactors of constants and helpers too. A one-line
   module is where the step gets skipped.
+
+## Again, 2026-11-27
+
+The spec for `page-source.ts` was written first and seen failing, because
+the module did not exist. Then two of its cases were reworded to state the
+length limit more simply, and the module was written, in one command. Those
+two cases were never seen failing for their own reason.
+
+"The file is already red" hid it: a spec that fails because its import does
+not resolve says nothing about any single case in it. Each case was checked
+afterwards by breaking the code on purpose and watching it fail, which is the
+remedy when the step has been skipped.
+
+- A spec that is red because the module is missing is not yet red. After the
+  first version of the code exists, a changed case needs its own failing run.
+- A case that only says what must not happen passes before the code exists.
+  Break the code the way the case forbids and watch it fail before trusting
+  it.
