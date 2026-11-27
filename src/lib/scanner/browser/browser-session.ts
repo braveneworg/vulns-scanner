@@ -132,9 +132,23 @@ type PageMarkup = Pick<
 >;
 
 /**
- * Reads what the Checks need from the loaded page. `href`, `src` and `action`
- * read as properties are the addresses the browser resolved, not the text of
- * the attributes.
+ * Where each form submits to. It runs inside the page, so it must stand alone.
+ * A form's `action` property cannot be trusted for this: a field named
+ * `action`, which many forms have, takes its place. The attribute is read
+ * instead and resolved as the browser would; a form with none submits to the
+ * page's own address.
+ */
+const submitAddresses = (forms: (SVGElement | HTMLElement)[]): string[] =>
+  forms.flatMap((form) => {
+    const action = form.getAttribute('action') ?? '';
+
+    return URL.canParse(action, form.baseURI) ? [new URL(action, form.baseURI).href] : [];
+  });
+
+/**
+ * Reads what the Checks need from the loaded page. `href` and `src` read as
+ * properties are the addresses the browser resolved, not the text of the
+ * attributes.
  */
 const readMarkup = async (page: Page): Promise<PageMarkup> => {
   const metaTags = await page.locator(META_POLICY_SELECTOR).all();
@@ -154,9 +168,7 @@ const readMarkup = async (page: Page): Promise<PageMarkup> => {
       .evaluateAll((anchors) => anchors.map((anchor) => (anchor as HTMLAnchorElement).href)),
     scriptAddresses: await page.locator(SCRIPT_SELECTOR).evaluateAll(sources),
     scriptsLackingIntegrity: await page.locator(SCRIPT_WITHOUT_INTEGRITY_SELECTOR).evaluateAll(sources),
-    formActions: await page
-      .locator(FORM_SELECTOR)
-      .evaluateAll((forms) => forms.map((form) => (form as HTMLFormElement).action)),
+    formActions: await page.locator(FORM_SELECTOR).evaluateAll(submitAddresses),
     hasPasswordField: (await page.locator(PASSWORD_SELECTOR).count()) > 0,
     visibleText: visibleText.slice(0, MAX_VISIBLE_TEXT_LENGTH),
   };

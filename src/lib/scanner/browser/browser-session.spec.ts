@@ -32,7 +32,20 @@ const RUNTIME_ANSWERS = new Map<string, unknown>([
   ['window.Vue.version', 42],
 ]);
 
-const forms = [{ action: 'http://www.example.com/login' }, { action: 'https://www.example.com/search' }];
+/**
+ * A form as the page sees it. A field named `action` hides the form's own
+ * `action` property, so that property is the field here, as it is in a browser.
+ */
+const form = (actionAttribute: string | null) => ({
+  action: { name: 'action' },
+  baseURI: 'https://www.example.com/home',
+  getAttribute: (name: string) => (name === 'action' ? actionAttribute : null),
+});
+
+const DEFAULT_FORMS = [form('http://www.example.com/login'), form('/search')];
+
+/** The page's forms. A test may replace them; they are put back after each test. */
+const forms = [...DEFAULT_FORMS];
 
 /** The page's inline scripts. Empty unless a test fills it; emptied again after each test. */
 const inlineScripts: { textContent: string | null }[] = [];
@@ -154,6 +167,7 @@ const launchWith = (page: FakePage = buildPage()) => {
 describe('openBrowserSession', () => {
   afterEach(() => {
     inlineScripts.length = 0;
+    forms.splice(0, forms.length, ...DEFAULT_FORMS);
   });
 
   it('launches a headless browser', async () => {
@@ -441,12 +455,32 @@ describe('openBrowserSession', () => {
   });
 
   describe('recording what the remaining Checks need', () => {
-    it('records where each form submits to', async () => {
+    it('records where each form submits to, even when a field named action hides the property', async () => {
       launchWith();
       const { loadPage } = await openBrowserSession();
 
       await expect(loadPage('https://example.com/')).resolves.toMatchObject({
         observation: { formActions: ['http://www.example.com/login', 'https://www.example.com/search'] },
+      });
+    });
+
+    it('records the page’s own address for a form with no action, which is where it submits', async () => {
+      forms.splice(0, forms.length, form(null));
+      launchWith();
+      const { loadPage } = await openBrowserSession();
+
+      await expect(loadPage('https://example.com/')).resolves.toMatchObject({
+        observation: { formActions: ['https://www.example.com/home'] },
+      });
+    });
+
+    it('leaves out a form whose action is not an address', async () => {
+      forms.splice(0, forms.length, form('http://['), form('/search'));
+      launchWith();
+      const { loadPage } = await openBrowserSession();
+
+      await expect(loadPage('https://example.com/')).resolves.toMatchObject({
+        observation: { formActions: ['https://www.example.com/search'] },
       });
     });
 
