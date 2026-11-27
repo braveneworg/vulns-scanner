@@ -560,12 +560,14 @@ describe('renderReport', () => {
 
     it('says how many script files could not be looked inside', () => {
       expect(textOf(buildResult({ unexaminedScriptCount: 3 }))).toContain(
-        '3 script files were too large or too slow to look inside, so a component bundled there would be missed.'
+        '3 script files were too large or too slow to look inside, so a component bundled there, a secret or unsafe code in them would be missed.'
       );
     });
 
     it('uses the singular for one script file that could not be looked inside', () => {
-      expect(textOf(buildResult({ unexaminedScriptCount: 1 }))).toContain('1 script file was too large or too slow');
+      expect(textOf(buildResult({ unexaminedScriptCount: 1 }))).toContain(
+        '1 script file was too large or too slow to look inside, so a component bundled there, a secret or unsafe code in it would be missed.'
+      );
     });
 
     it('says nothing about script files when all were looked inside', () => {
@@ -614,6 +616,18 @@ describe('renderReport', () => {
     it('lists the Checks the scan ran', () => {
       expect(textOf(buildResult())).toEqual(
         expect.stringMatching(/Checks performed.*Missing Referrer-Policy.*No Content-Security-Policy/)
+      );
+    });
+
+    it('says that served code is read for known patterns, not run or followed', () => {
+      expect(coverageOf(buildResult())).toMatch(
+        /match the text of script files and of each page’s own HTML against known patterns\. They do not run the code or follow a value through it/
+      );
+    });
+
+    it('says what reading code that way misses, and that a match is not proof', () => {
+      expect(coverageOf(buildResult())).toContain(
+        'unsafe code written another way, is not recognised, and a match is not proof that the code is ever reached.'
       );
     });
 

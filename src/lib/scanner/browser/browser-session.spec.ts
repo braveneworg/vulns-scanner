@@ -707,7 +707,7 @@ describe('openBrowserSession', () => {
         expect(page.evaluate).toHaveBeenCalledWith(readUnseenSource, 5_000_000);
       });
 
-      it('does not read the page’s own HTML at all when given no secret patterns', async () => {
+      it('does not read the page’s own HTML at all when given neither secret nor code patterns', async () => {
         unseen.source = `<script>k="${fakeKey}"`;
         const { page } = launchWith();
         const { loadPage } = await openBrowserSession({ contentPatterns: ['x(1)'] });
@@ -760,6 +760,128 @@ describe('openBrowserSession', () => {
       await loadPage('https://example.com/');
 
       expect(responseListeners(page)).toBe(1);
+    });
+  });
+
+  describe('looking inside served code for unsafe code', () => {
+    const APP = 'https://www.example.com/app.3f9c.js';
+    const WRITES_ADDRESS = {
+      kind: 'address-into-page',
+      source: String.raw`document\.write\([^;]{0,80}?location\.href`,
+    };
+    const codePatterns = [WRITES_ADDRESS, { kind: 'broken', source: '(unclosed' }];
+    const SHARE_LINK = `var a=1;document.write("<a href='"+location.href+"'>Share</a>");`;
+
+    it('records unsafe code by kind, the code that matched and the script it was in', async () => {
+      launchWith(buildPage([resource(APP, SHARE_LINK)]));
+      const { loadPage } = await openBrowserSession({ codePatterns });
+
+      await expect(loadPage('https://example.com/')).resolves.toMatchObject({
+        observation: {
+          codeSightings: [
+            { kind: 'address-into-page', excerpt: `document.write("<a href='"+location.href`, scriptAddress: APP },
+          ],
+        },
+      });
+    });
+
+    it('quotes code on one line, however it was laid out', async () => {
+      launchWith(buildPage([resource(APP, 'document.write(\n      "<p>" +\n\t\tlocation.href)')]));
+      const { loadPage } = await openBrowserSession({ codePatterns });
+
+      await expect(loadPage('https://example.com/')).resolves.toMatchObject({
+        observation: { codeSightings: [{ excerpt: 'document.write( "<p>" + location.href' }] },
+      });
+    });
+
+    it('cuts the code it quotes off at 200 characters', async () => {
+      launchWith(buildPage([resource(APP, `eval(${'x'.repeat(500)})`)]));
+      const { loadPage } = await openBrowserSession({ codePatterns: [{ kind: 'long', source: 'eval\\(x{1,500}' }] });
+
+      await expect(loadPage('https://example.com/')).resolves.toMatchObject({
+        observation: { codeSightings: [{ excerpt: `eval(${'x'.repeat(195)}` }] },
+      });
+    });
+
+    it('records a pattern once per script, however often it matches', async () => {
+      launchWith(buildPage([resource(APP, `${SHARE_LINK}${SHARE_LINK}`)]));
+      const { loadPage } = await openBrowserSession({ codePatterns });
+
+      await expect(loadPage('https://example.com/')).resolves.toMatchObject({
+        observation: { codeSightings: [{}] },
+      });
+    });
+
+    it('lets letter case differ only for a pattern that says it may', async () => {
+      launchWith(buildPage([resource(APP, 'sessionStorage.accessToken=t')]));
+      const { loadPage } = await openBrowserSession({
+        codePatterns: [
+          { kind: 'any case', source: 'accesstoken', ignoreCase: true },
+          { kind: 'exact case', source: 'accesstoken' },
+        ],
+      });
+
+      await expect(loadPage('https://example.com/')).resolves.toMatchObject({
+        observation: { codeSightings: [{ kind: 'any case', excerpt: 'accessToken' }] },
+      });
+    });
+
+    it('records unsafe code in the page’s own HTML, with no script address', async () => {
+      unseen.source = '<a href="#" onclick="document.write(location.href)">';
+      launchWith();
+      const { loadPage } = await openBrowserSession({ codePatterns });
+
+      await expect(loadPage('https://example.com/')).resolves.toMatchObject({
+        observation: {
+          codeSightings: [{ kind: 'address-into-page', excerpt: 'document.write(location.href', scriptAddress: null }],
+        },
+      });
+    });
+
+    it('lists unsafe code from script files and from the page together', async () => {
+      unseen.source = '<a href="#" onclick="document.write(location.href)">';
+      launchWith(buildPage([resource(APP, SHARE_LINK)]));
+      const { loadPage } = await openBrowserSession({ codePatterns });
+
+      await expect(loadPage('https://example.com/')).resolves.toMatchObject({
+        observation: { codeSightings: [{ scriptAddress: APP }, { scriptAddress: null }] },
+      });
+    });
+
+    it('looks inside scripts when given only code patterns', async () => {
+      const { page } = launchWith(buildPage([resource(APP, 'var a=1;')]));
+      const { loadPage } = await openBrowserSession({ codePatterns });
+
+      await loadPage('https://example.com/');
+
+      expect(responseListeners(page)).toBe(1);
+    });
+
+    it('reads the page’s own HTML when given only code patterns', async () => {
+      const { page } = launchWith();
+      const { loadPage } = await openBrowserSession({ codePatterns });
+
+      await loadPage('https://example.com/');
+
+      expect(page.evaluate).toHaveBeenCalledWith(readUnseenSource, 5_000_000);
+    });
+
+    it('records no unsafe code for a script it could not look inside', async () => {
+      launchWith(buildPage([resource(APP, new Error('No resource with given identifier found'))]));
+      const { loadPage } = await openBrowserSession({ codePatterns });
+
+      await expect(loadPage('https://example.com/')).resolves.toMatchObject({
+        observation: { codeSightings: [], unexaminedScripts: [APP] },
+      });
+    });
+
+    it('records no unsafe code when it was given no patterns for it', async () => {
+      launchWith(buildPage([resource(APP, SHARE_LINK)]));
+      const { loadPage } = await openBrowserSession({ contentPatterns: ['x(1)'] });
+
+      await expect(loadPage('https://example.com/')).resolves.toMatchObject({
+        observation: { codeSightings: [] },
+      });
     });
   });
 

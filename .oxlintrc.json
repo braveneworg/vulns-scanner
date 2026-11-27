@@ -270,6 +270,7 @@
       "files": [
         "src/lib/scanner/components/detect-components.ts",
         "src/lib/scanner/browser/script-examination.ts",
+        "src/lib/scanner/checks/code-patterns.spec.ts",
         "src/lib/scanner/checks/secret-patterns.spec.ts"
       ],
       "rules": { "security/detect-non-literal-regexp": "off" }

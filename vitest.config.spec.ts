@@ -163,6 +163,7 @@ describe('the measured source set', () => {
       'src/lib/scanner/browser/page-source.ts',
       'src/lib/scanner/browser/redirect-cookies.ts',
       'src/lib/scanner/browser/script-examination.ts',
+      'src/lib/scanner/checks/code-patterns.ts',
       'src/lib/scanner/checks/content-checks.ts',
       'src/lib/scanner/checks/cookie-checks.ts',
       'src/lib/scanner/checks/header-checks.ts',

@@ -1,3 +1,4 @@
+import type { Confidence } from './Confidence';
 import type { Observation } from './Observation';
 import type { Severity } from './Severity';
 
@@ -15,6 +16,13 @@ export interface Check {
   area: CheckArea;
   title: string;
   severity: Severity;
+  /**
+   * How directly the Check establishes its Weakness. Left out, it is
+   * Confirmed: the Check observes the thing itself. Unconfirmed is for a Check
+   * that recognises code which looks like a flaw without running it, so cannot
+   * tell whether that code is ever reached.
+   */
+  confidence?: Confidence;
   explanation: string;
   remediation: string;
   examine: (observation: Observation) => string[] | null;

@@ -25,6 +25,13 @@ The record of everything a scan saw while loading one Scanned Page. Checks and
 component detection examine Observations, never the live Target.
 _Avoid_: Snapshot, capture, crawl result, page data
 
+**Served Code**:
+The code a Target sends to every visitor's browser: the script files a Scanned
+Page loaded and the page's own HTML, meaning its inline scripts, comments and
+attributes but not the text a visitor reads. A scan reads Served Code. It never
+runs it, and cannot follow a value from one statement to the next.
+_Avoid_: Source, client-side code, front end
+
 **Page Budget**:
 The maximum number of Scanned Pages in one scan. A scan that stops at the
 budget with links still unvisited is cut short, and says so.
@@ -55,8 +62,8 @@ _Avoid_: Test, rule, pattern, heuristic
 
 **Weakness**:
 An insecure configuration or practice that a Check observed in the Target's
-responses. It concerns how the Target is set up, not which software version it
-runs.
+responses. It concerns how the Target is set up or written, not which software
+version it runs.
 _Avoid_: Vulnerable pattern, misconfiguration, issue
 
 **Finding**:
@@ -87,8 +94,9 @@ _Avoid_: Disclaimer, limitations, caveats
 **Confidence**:
 How directly a Finding was established. _Confirmed_ means the scan observed the
 thing itself: a Weakness, or a component identified from the code the Target
-served. _Unconfirmed_ means it rests on a version the Target reported about
-itself, which may be patched, incomplete, or false.
+served. _Unconfirmed_ means it rests on something less direct: a version the
+Target reported about itself, which may be patched, incomplete, or false; or
+Served Code that looks like a flaw, which the scan read but did not run.
 _Avoid_: Certainty, severity, likelihood
 
 **Severity**:

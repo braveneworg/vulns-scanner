@@ -1,3 +1,4 @@
+import type { CodeSighting } from './CodeSighting';
 import type { ContentMatch } from './ContentMatch';
 import type { PlainHttpBehaviour } from './PlainHttpBehaviour';
 import type { ResponseHeader } from './ResponseHeader';
@@ -35,6 +36,8 @@ export interface Observation {
   unexaminedScripts: string[];
   /** Secrets recognised inside the page's script files and its own HTML, masked. */
   secretSightings: SecretSighting[];
+  /** Unsafe code recognised inside the page's script files and its own HTML, for the patterns the scan asked the browser to look for. */
+  codeSightings: CodeSighting[];
   /** Script files that end by pointing to a source map. */
   sourceMapScripts: string[];
   /** Addresses of scripts loaded from files with no `integrity` attribute. */

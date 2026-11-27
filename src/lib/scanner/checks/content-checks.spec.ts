@@ -118,6 +118,73 @@ describe('page content Checks', () => {
     });
   });
 
+  describe('code that may allow DOM-based cross-site scripting', () => {
+    const CHECK = 'possible-dom-xss';
+    const inScript = {
+      kind: 'address-into-page',
+      excerpt: `document.write("<a href='"+location.href`,
+      scriptAddress: 'https://example.com/app.js',
+    };
+
+    it('reports it at High, by where the code is and the code itself', () => {
+      expect(findingFor(buildObservation({ codeSightings: [inScript] }), CHECK)).toMatchObject({
+        area: 'Page content',
+        title: 'Code that may allow DOM-based cross-site scripting',
+        severity: 'High',
+        sightings: [{ evidence: [`https://example.com/app.js: document.write("<a href='"+location.href`] }],
+      });
+    });
+
+    it('is Unconfirmed: the scan read the code and did not run it', () => {
+      expect(findingFor(buildObservation({ codeSightings: [inScript] }), CHECK)).toMatchObject({
+        confidence: 'Unconfirmed',
+      });
+    });
+
+    it('says so when the code is in the page’s own HTML', () => {
+      const observation = buildObservation({
+        codeSightings: [{ kind: 'address-into-page', excerpt: 'document.write(location.hash', scriptAddress: null }],
+      });
+
+      expect(evidenceFor(observation, CHECK)).toEqual(['The page’s own HTML: document.write(location.hash']);
+    });
+
+    it('is silent about unsafe code of another kind', () => {
+      const observation = buildObservation({
+        codeSightings: [{ kind: 'something-else', excerpt: 'frobnicate(', scriptAddress: null }],
+      });
+
+      expect(findingIds(observation)).toEqual([]);
+    });
+  });
+
+  describe('a sign-in token or password kept in web storage', () => {
+    const CHECK = 'credential-in-web-storage';
+    const stored = {
+      kind: 'stored-credential',
+      excerpt: 'localStorage.setItem("access_token"',
+      scriptAddress: 'https://example.com/app.js',
+    };
+
+    it('reports it at Low, by where the code is and the code itself', () => {
+      expect(findingFor(buildObservation({ codeSightings: [stored] }), CHECK)).toMatchObject({
+        area: 'Page content',
+        severity: 'Low',
+        sightings: [{ evidence: ['https://example.com/app.js: localStorage.setItem("access_token"'] }],
+      });
+    });
+
+    it('is Unconfirmed too: code that is in the file is not thereby code that runs', () => {
+      expect(findingFor(buildObservation({ codeSightings: [stored] }), CHECK)).toMatchObject({
+        confidence: 'Unconfirmed',
+      });
+    });
+
+    it('is reported apart from code that may allow cross-site scripting', () => {
+      expect(findingIds(buildObservation({ codeSightings: [stored] }))).toEqual([CHECK]);
+    });
+  });
+
   describe('scripts from a compromised source', () => {
     const CHECK = 'script-from-compromised-source';
 

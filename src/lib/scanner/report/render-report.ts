@@ -33,6 +33,9 @@ const OUTCOME_MEANINGS = new Map<Outcome, string>([
 const PASSIVE_SCAN_LIMITS =
   'This was a Passive Scan: it requested only what an ordinary visitor’s browser would request. It cannot see software the Target runs but never reveals, anything behind a login, or weaknesses that only show when a Target is attacked. A Report with no Findings does not mean the Target is safe.';
 
+const CODE_READING_LIMITS =
+  'Checks that read served code match the text of script files and of each page’s own HTML against known patterns. They do not run the code or follow a value through it, so a secret of a kind they do not know, or unsafe code written another way, is not recognised, and a match is not proof that the code is ever reached.';
+
 const sortFindings = (findings: Finding[]): Finding[] =>
   findings.toSorted(
     (first, second) =>
@@ -190,7 +193,7 @@ const describeUnexaminedScripts = (count: number): string => {
 
   const files = count === 1 ? '1 script file was' : `${count} script files were`;
 
-  return `<p>${files} too large or too slow to look inside, so a component bundled there would be missed.</p>`;
+  return `<p>${files} too large or too slow to look inside, so a component bundled there, a secret or unsafe code in ${count === 1 ? 'it' : 'them'} would be missed.</p>`;
 };
 
 /**
@@ -268,6 +271,7 @@ const renderCoverage = (result: ScanResult): string => {
   <ul>
     ${checksPerformed.map((title) => `<li>${escapeHtml(title)}</li>`).join('\n    ')}
   </ul>
+  <p>${CODE_READING_LIMITS}</p>
   <p>${PASSIVE_SCAN_LIMITS}</p>
 </section>`;
 };

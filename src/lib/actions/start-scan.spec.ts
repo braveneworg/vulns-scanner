@@ -2,6 +2,7 @@ import { revalidatePath } from 'next/cache';
 
 import { loadAdvisorySet } from '@/lib/repositories/AdvisoryRepository';
 import { openBrowserSession } from '@/lib/scanner/browser/browser-session';
+import { CODE_PATTERNS } from '@/lib/scanner/checks/code-patterns';
 import { SECRET_PATTERNS } from '@/lib/scanner/checks/secret-patterns';
 import { buildObservation, headersWith } from '@/lib/scanner/test-utils/observation-fixture';
 import type { PageLoad } from '@/lib/scanner/types/PageLoad';
@@ -108,6 +109,7 @@ describe('startScan', () => {
         runtimeExpressions: ['window.jQuery.fn.jquery'],
         contentPatterns: [String.raw`jQuery v([0-9][0-9.a-z_\-]+)`],
         secretPatterns: SECRET_PATTERNS,
+        codePatterns: CODE_PATTERNS,
       });
     });
 

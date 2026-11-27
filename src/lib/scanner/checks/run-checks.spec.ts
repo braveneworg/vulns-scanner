@@ -1,5 +1,6 @@
 import { findingIds } from '@/lib/scanner/test-utils/check-findings';
 import { buildObservation, headersWith } from '@/lib/scanner/test-utils/observation-fixture';
+import type { Check } from '@/lib/scanner/types/Check';
 
 import { CHECK_CATALOGUE, runChecks } from './run-checks';
 
@@ -26,8 +27,37 @@ describe('runChecks', () => {
     }
   );
 
-  it('holds the 22 Checks of the catalogue', () => {
-    expect(CHECK_CATALOGUE).toHaveLength(22);
+  it('holds the 24 Checks of the catalogue', () => {
+    expect(CHECK_CATALOGUE).toHaveLength(24);
+  });
+
+  describe('Confidence', () => {
+    const check: Check = {
+      id: 'always',
+      area: 'Page content',
+      title: 'Always',
+      severity: 'Low',
+      explanation: 'Seen on every page.',
+      remediation: 'None.',
+      examine: () => [],
+    };
+
+    it('reports a Weakness as Confirmed: the scan observed the thing itself', () => {
+      expect(runChecks([buildObservation()], [check])).toMatchObject([{ confidence: 'Confirmed' }]);
+    });
+
+    it('reports it as Unconfirmed when its Check says the scan could not establish it', () => {
+      expect(runChecks([buildObservation()], [{ ...check, confidence: 'Unconfirmed' }])).toMatchObject([
+        { confidence: 'Unconfirmed' },
+      ]);
+    });
+
+    it('marks exactly the Checks that read code without running it as Unconfirmed', () => {
+      expect(CHECK_CATALOGUE.filter(({ confidence }) => confidence === 'Unconfirmed').map(({ id }) => id)).toEqual([
+        'possible-dom-xss',
+        'credential-in-web-storage',
+      ]);
+    });
   });
 
   it('reports only the Weakness a page shows, across every area of the catalogue', () => {
