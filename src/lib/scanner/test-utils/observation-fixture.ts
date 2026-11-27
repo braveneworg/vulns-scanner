@@ -34,6 +34,7 @@ export const buildObservation = ({
   contentMatches: [],
   unexaminedScripts: [],
   secretSightings: [],
+  codeSightings: [],
   sourceMapScripts: [],
   scriptsLackingIntegrity: [],
   formActions: [],

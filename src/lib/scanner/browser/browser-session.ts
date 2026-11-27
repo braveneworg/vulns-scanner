@@ -3,6 +3,7 @@ import 'server-only';
 import { type Browser, type BrowserContext, chromium, type Page, type Response } from 'playwright-core';
 
 import { isClientErrorStatus, isRedirectStatus, isSuccessStatus } from '@/lib/http-status';
+import type { CodePattern } from '@/lib/scanner/types/CodePattern';
 import type { Observation } from '@/lib/scanner/types/Observation';
 import type { PageLoad } from '@/lib/scanner/types/PageLoad';
 import type { PlainHttpBehaviour } from '@/lib/scanner/types/PlainHttpBehaviour';
@@ -57,6 +58,8 @@ export interface BrowserSessionOptions {
   contentPatterns?: string[];
   /** Kinds of secret to look for inside those script files and the page's own HTML. */
   secretPatterns?: SecretPattern[];
+  /** Kinds of unsafe code to look for inside those script files and the page's own HTML. */
+  codePatterns?: CodePattern[];
 }
 
 /** What the browser saw of a page, before the session adds what it knows about the certificate. */
@@ -374,6 +377,7 @@ export const openBrowserSession = async ({
   runtimeExpressions = [],
   contentPatterns = [],
   secretPatterns = [],
+  codePatterns = [],
 }: BrowserSessionOptions = {}): Promise<BrowserSession> => {
   const browser = await chromium.launch({ headless: true });
   const contexts = await openScanContexts(browser);
@@ -381,6 +385,7 @@ export const openBrowserSession = async ({
     runtimeExpressions,
     contentPatterns,
     secretPatterns,
+    codePatterns,
     examinedScripts: new Map<string, ScriptExamination>(),
   };
 

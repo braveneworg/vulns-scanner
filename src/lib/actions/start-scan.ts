@@ -7,6 +7,7 @@ import { revalidatePath } from 'next/cache';
 import { loadAdvisorySet } from '@/lib/repositories/AdvisoryRepository';
 import { createReportRepository } from '@/lib/repositories/ReportRepository';
 import { openBrowserSession } from '@/lib/scanner/browser/browser-session';
+import { CODE_PATTERNS } from '@/lib/scanner/checks/code-patterns';
 import { SECRET_PATTERNS } from '@/lib/scanner/checks/secret-patterns';
 import { contentPatternsOf, runtimeExpressionsOf } from '@/lib/scanner/components/detect-components';
 import { renderReport } from '@/lib/scanner/report/render-report';
@@ -54,6 +55,7 @@ const scanAndSave = async (entry: EntryAddresses, { signal, reportProgress }: Sc
     runtimeExpressions: runtimeExpressionsOf(advisories.libraries),
     contentPatterns: contentPatternsOf(advisories.libraries),
     secretPatterns: [...SECRET_PATTERNS],
+    codePatterns: [...CODE_PATTERNS],
   });
   // Closing the browser abandons the page being loaded, so a cancelled scan stops at once
   // instead of waiting out a navigation timeout.

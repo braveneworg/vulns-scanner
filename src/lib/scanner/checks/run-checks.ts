@@ -21,14 +21,15 @@ const sightingsOf = ({ examine }: Check, observations: Observation[]): Sighting[
 /**
  * Runs every Check over every Observation. A Weakness seen on several Scanned
  * Pages is one Finding listing those pages. Findings come back most serious
- * first, in catalogue order within a Severity. A Weakness is always Confirmed:
- * the scan observed the thing itself.
+ * first, in catalogue order within a Severity. A Weakness is Confirmed, because
+ * the scan observed the thing itself, unless its Check says it could only
+ * recognise what looks like one.
  */
 export const runChecks = (observations: Observation[], checks: Check[] = CHECK_CATALOGUE): WeaknessFinding[] =>
   mostSeriousFirst(
     checks.flatMap((check): WeaknessFinding[] => {
       const sightings = sightingsOf(check, observations);
-      const { id: checkId, area, title, severity, explanation, remediation } = check;
+      const { id: checkId, area, title, severity, confidence = 'Confirmed', explanation, remediation } = check;
 
       return sightings.length === 0
         ? []
@@ -39,7 +40,7 @@ export const runChecks = (observations: Observation[], checks: Check[] = CHECK_C
               area,
               title,
               severity,
-              confidence: 'Confirmed',
+              confidence,
               explanation,
               remediation,
               sightings,

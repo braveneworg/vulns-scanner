@@ -1,5 +1,8 @@
 import type { Check } from '@/lib/scanner/types/Check';
+import type { CodeSighting } from '@/lib/scanner/types/CodeSighting';
 import type { Observation } from '@/lib/scanner/types/Observation';
+
+import { ADDRESS_INTO_PAGE, STORED_CREDENTIAL } from './code-patterns';
 
 /**
  * Signs that a page is showing visitors the inside of the application. Each
@@ -31,6 +34,14 @@ const examineScriptIntegrity = ({ pageAddress, scriptsLackingIntegrity }: Observ
     scriptsLackingIntegrity.filter((address) => URL.canParse(address) && new URL(address).origin !== target)
   );
 };
+
+/** Where each piece of unsafe code of one kind is, followed by the code itself. */
+const codeEvidence = (codeSightings: CodeSighting[], wantedKind: string): string[] | null =>
+  orNull(
+    codeSightings
+      .filter(({ kind }) => kind === wantedKind)
+      .map(({ excerpt, scriptAddress }) => `${scriptAddress ?? 'The page’s own HTML'}: ${excerpt}`)
+  );
 
 /**
  * Domains known to have served malicious code to the visitors of pages that
@@ -94,6 +105,18 @@ export const CONTENT_CHECKS: Check[] = [
     examine: ({ scriptAddresses }) => orNull([...new Set(scriptAddresses.filter(isFromCompromisedSource))]),
   },
   {
+    id: 'possible-dom-xss',
+    area: 'Page content',
+    title: 'Code that may allow DOM-based cross-site scripting',
+    severity: 'High',
+    confidence: 'Unconfirmed',
+    explanation:
+      'A script takes text an attacker can choose — the page’s address, the address the visitor came from, or the window’s name — and writes it into the page as HTML or runs it as code. If nothing on the way makes that text harmless, a crafted link runs the attacker’s script in a visitor’s browser. The scan read this code without running it, so it cannot tell whether that happens: the Finding is Unconfirmed.',
+    remediation:
+      'Write such text with textContent instead of innerHTML or document.write, never pass it to eval, and encode it for the place it is used.',
+    examine: ({ codeSightings }) => codeEvidence(codeSightings, ADDRESS_INTO_PAGE),
+  },
+  {
     id: 'form-submits-over-http',
     area: 'Page content',
     title: 'Form submits over HTTP',
@@ -142,6 +165,18 @@ export const CONTENT_CHECKS: Check[] = [
     remediation:
       'Add an integrity attribute (Subresource Integrity) to scripts loaded from other origins, or host them yourself.',
     examine: examineScriptIntegrity,
+  },
+  {
+    id: 'credential-in-web-storage',
+    area: 'Page content',
+    title: 'Sign-in token or password kept in web storage',
+    severity: 'Low',
+    confidence: 'Unconfirmed',
+    explanation:
+      'A script keeps what its name says is a sign-in token or a password in localStorage or sessionStorage, where every script running on the page can read it. A cross-site scripting flaw, or a third-party script that turns hostile, could take it. The scan read this code without running it, so it cannot tell whether it is ever used: the Finding is Unconfirmed.',
+    remediation:
+      'Keep session tokens in cookies marked HttpOnly, Secure and SameSite, and never keep a password in the browser.',
+    examine: ({ codeSightings }) => codeEvidence(codeSightings, STORED_CREDENTIAL),
   },
   {
     id: 'source-map-exposed',
