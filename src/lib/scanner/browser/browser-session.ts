@@ -33,6 +33,12 @@ const LINK_SELECTOR = 'a[href]';
 const SCRIPT_SELECTOR = 'script[src]';
 const SCRIPT_WITHOUT_INTEGRITY_SELECTOR = 'script[src]:not([integrity])';
 const FORM_SELECTOR = 'form';
+/**
+ * A form with no method submits with GET too, but that is how a form handled
+ * by script is usually written, and such a form never submits on its own. Only
+ * one that says GET is taken to mean it.
+ */
+const PASSWORD_FORM_USING_GET_SELECTOR = 'form[method="get" i]:has(input[type="password" i])';
 const PASSWORD_SELECTOR = 'input[type="password" i]';
 /** Longer than any real version; keeps a hostile page from handing back megabytes. */
 const MAX_RUNTIME_VALUE_LENGTH = 64;
@@ -127,6 +133,7 @@ type PageMarkup = Pick<
   | 'scriptAddresses'
   | 'scriptsLackingIntegrity'
   | 'formActions'
+  | 'passwordFormsUsingGet'
   | 'hasPasswordField'
   | 'visibleText'
 >;
@@ -169,6 +176,7 @@ const readMarkup = async (page: Page): Promise<PageMarkup> => {
     scriptAddresses: await page.locator(SCRIPT_SELECTOR).evaluateAll(sources),
     scriptsLackingIntegrity: await page.locator(SCRIPT_WITHOUT_INTEGRITY_SELECTOR).evaluateAll(sources),
     formActions: await page.locator(FORM_SELECTOR).evaluateAll(submitAddresses),
+    passwordFormsUsingGet: await page.locator(PASSWORD_FORM_USING_GET_SELECTOR).evaluateAll(submitAddresses),
     hasPasswordField: (await page.locator(PASSWORD_SELECTOR).count()) > 0,
     visibleText: visibleText.slice(0, MAX_VISIBLE_TEXT_LENGTH),
   };

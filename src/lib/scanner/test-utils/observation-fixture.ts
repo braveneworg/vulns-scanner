@@ -37,6 +37,7 @@ export const buildObservation = ({
   sourceMapScripts: [],
   scriptsLackingIntegrity: [],
   formActions: [],
+  passwordFormsUsingGet: [],
   hasPasswordField: false,
   visibleText: '',
   plainHttp: 'not-checked',

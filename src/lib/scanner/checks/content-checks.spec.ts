@@ -57,6 +57,35 @@ describe('page content Checks', () => {
     });
   });
 
+  describe('password forms that submit with GET', () => {
+    const CHECK = 'password-form-uses-get';
+
+    it('reports one at Medium, by where it submits', () => {
+      const observation = buildObservation({ passwordFormsUsingGet: ['https://example.com/login'] });
+
+      expect(findingFor(observation, CHECK)).toMatchObject({
+        area: 'Page content',
+        severity: 'Medium',
+        confidence: 'Confirmed',
+        sightings: [{ evidence: ['https://example.com/login'] }],
+      });
+    });
+
+    it('lists an address once when several such forms submit to it', () => {
+      const observation = buildObservation({
+        passwordFormsUsingGet: ['https://example.com/login', 'https://example.com/login'],
+      });
+
+      expect(evidenceFor(observation, CHECK)).toEqual(['https://example.com/login']);
+    });
+
+    it('is silent about a password field whose form does not ask for GET', () => {
+      expect(
+        findingIds(buildObservation({ hasPasswordField: true, formActions: ['https://example.com/login'] }))
+      ).toEqual([]);
+    });
+  });
+
   describe('error details shown', () => {
     it.each([
       ['a Python traceback', 'Oops\nTraceback (most recent call last):\n  File "/srv/app/views.py", line 12'],

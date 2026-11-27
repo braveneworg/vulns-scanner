@@ -113,6 +113,16 @@ export const CONTENT_CHECKS: Check[] = [
     examine: ({ pageAddress, hasPasswordField }) => (hasPasswordField && isHttp(pageAddress) ? [] : null),
   },
   {
+    id: 'password-form-uses-get',
+    area: 'Page content',
+    title: 'Password form submits with GET',
+    severity: 'Medium',
+    explanation:
+      'A form that asks for a password is set to submit with GET, which puts what the visitor types into the address. Addresses are kept in browser history and server logs, and can be passed on to other origins.',
+    remediation: 'Submit every form that carries a password with POST.',
+    examine: ({ passwordFormsUsingGet }) => orNull([...new Set(passwordFormsUsingGet)]),
+  },
+  {
     id: 'error-details-shown',
     area: 'Page content',
     title: 'Error details or stack trace shown',
