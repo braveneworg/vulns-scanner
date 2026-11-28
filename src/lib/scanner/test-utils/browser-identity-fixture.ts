@@ -1,0 +1,32 @@
+import type { BrowserIdentity } from '@/lib/scanner/browser/browser-identity';
+
+/** The Accept header Chromium 159 sends when it loads a page, as recorded from a real run. */
+export const NAVIGATION_ACCEPT =
+  'text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7';
+
+/** What a scan run by headless Chromium 159 on an Apple-silicon Mac presents itself as. */
+export const CHROME_IDENTITY: BrowserIdentity = {
+  userAgent:
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36',
+  metadata: {
+    brands: [
+      { brand: 'Google Chrome', version: '159' },
+      { brand: 'Not/A)Brand', version: '8' },
+      { brand: 'Chromium', version: '159' },
+    ],
+    fullVersionList: [
+      { brand: 'Google Chrome', version: '159.0.8154.6' },
+      { brand: 'Not/A)Brand', version: '8.0.0.0' },
+      { brand: 'Chromium', version: '159.0.8154.6' },
+    ],
+    mobile: false,
+    platform: 'macOS',
+    platformVersion: '26.7.3',
+    architecture: 'arm',
+    bitness: '64',
+    model: '',
+    wow64: false,
+    formFactors: ['Desktop'],
+  },
+  navigationAccept: NAVIGATION_ACCEPT,
+};
