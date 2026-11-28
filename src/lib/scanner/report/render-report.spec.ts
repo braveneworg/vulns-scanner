@@ -662,7 +662,7 @@ describe('renderReport', () => {
         };
 
         expect(coverageOf(rechecked)).toContain(
-          'Each component was looked up in the NVD again. The date given for it above is that of the answer used, which is the scan’s when the NVD could not be asked.'
+          'Each component was looked up in the NVD again. The date given for it above is that of the answer used, which is an earlier one when the NVD could not be asked.'
         );
       });
 

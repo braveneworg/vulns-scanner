@@ -29,6 +29,12 @@ export interface NvdServiceOptions {
   cacheDirectory?: string;
   /** Sent in the `apiKey` header when present. A lookup must work without one. */
   apiKey?: string;
+  /**
+   * Asks NVD even when the local copy is recent, as a re-check does so that it
+   * finds what was published since. The local copy is still kept, and answers
+   * when NVD cannot be reached.
+   */
+  alwaysAsk?: boolean;
   fetch?: typeof fetch;
   pause?: (milliseconds: number) => Promise<void>;
   now?: () => Date;
@@ -59,6 +65,7 @@ const toLookup = ({ advisories, lookedUpAt }: NvdCacheEntry): NvdLookup => ({
 export const createNvdService = ({
   cacheDirectory = NVD_CACHE_DIRECTORY,
   apiKey,
+  alwaysAsk = false,
   fetch: request = fetch,
   pause = waitFor,
   now = () => new Date(),
@@ -105,7 +112,7 @@ export const createNvdService = ({
       const cached = await readCache(cacheFile);
       const isFresh = cached !== null && now().getTime() - new Date(cached.lookedUpAt).getTime() < CACHE_LIFETIME_MS;
 
-      if (cached !== null && isFresh) {
+      if (cached !== null && isFresh && !alwaysAsk) {
         return toLookup(cached);
       }
 

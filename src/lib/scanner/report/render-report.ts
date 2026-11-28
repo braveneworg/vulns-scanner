@@ -224,7 +224,7 @@ const describeUnexaminedScripts = (count: number): string => {
 const describeRecheck = (recheckedAt: string, result: ScanResult): string =>
   `<p>Findings for components identified from the code the Target served were re-checked on ${escapeHtml(formatScanDate(recheckedAt))} without visiting the Target again.${
     askedNvdAboutComponents(result)
-      ? ' Each component was looked up in the NVD again. The date given for it above is that of the answer used, which is the scan’s when the NVD could not be asked.'
+      ? ' Each component was looked up in the NVD again. The date given for it above is that of the answer used, which is an earlier one when the NVD could not be asked.'
       : ''
   }${
     result.serverSoftware.length > 0

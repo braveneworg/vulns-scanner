@@ -153,12 +153,18 @@ describe('recheckReport', () => {
       expect(recheckedResult().detectedComponents[0]?.nvd).toEqual(atScan);
     });
 
+    it('asks the NVD afresh rather than reuse an answer it gave in the last week', async () => {
+      await recheckReport({ reportId: REPORT_ID });
+
+      expect(createNvdService).toHaveBeenCalledWith(expect.objectContaining({ alwaysAsk: true }));
+    });
+
     it('passes on an NVD key set in the environment', async () => {
       vi.stubEnv('NVD_API_KEY', 'placeholder-key');
 
       await recheckReport({ reportId: REPORT_ID });
 
-      expect(createNvdService).toHaveBeenCalledExactlyOnceWith({ apiKey: 'placeholder-key' });
+      expect(createNvdService).toHaveBeenCalledExactlyOnceWith({ apiKey: 'placeholder-key', alwaysAsk: true });
     });
 
     it('asks without a key when none is set', async () => {
@@ -166,7 +172,7 @@ describe('recheckReport', () => {
 
       await recheckReport({ reportId: REPORT_ID });
 
-      expect(createNvdService).toHaveBeenCalledExactlyOnceWith({ apiKey: undefined });
+      expect(createNvdService).toHaveBeenCalledExactlyOnceWith({ apiKey: undefined, alwaysAsk: true });
     });
   });
 

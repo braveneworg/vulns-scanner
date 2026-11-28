@@ -217,6 +217,45 @@ describe('NvdService', () => {
       });
     });
 
+    describe('when told always to ask, as a re-check is', () => {
+      const LATER = new Date(NOW.getTime() + DAY_MS);
+
+      it('asks NVD even though the local copy is recent, and answers with what it says now', async () => {
+        fetchMock.mockResolvedValueOnce(answer([]));
+        await service().lookup(CPE);
+        fetchMock.mockResolvedValueOnce(answer([cve('CVE-2026-0001')]));
+
+        await expect(service({ alwaysAsk: true, now: () => LATER }).lookup(CPE)).resolves.toMatchObject({
+          status: 'found',
+          lookedUpAt: LATER.toISOString(),
+          advisories: [{ identifiers: ['CVE-2026-0001'] }],
+        });
+      });
+
+      it('keeps the new answer as the local copy', async () => {
+        fetchMock.mockResolvedValueOnce(answer([]));
+        await service().lookup(CPE);
+        fetchMock.mockResolvedValueOnce(answer([cve('CVE-2026-0001')]));
+        await service({ alwaysAsk: true, now: () => LATER }).lookup(CPE);
+
+        await expect(service({ now: () => LATER }).lookup(CPE)).resolves.toMatchObject({
+          advisories: [{ identifiers: ['CVE-2026-0001'] }],
+        });
+      });
+
+      it('falls back to the local copy, with its own date, when NVD cannot be reached', async () => {
+        fetchMock.mockResolvedValueOnce(answer([cve('CVE-2021-23017')]));
+        await service().lookup(CPE);
+        fetchMock.mockRejectedValue(new Error('fetch failed'));
+
+        await expect(service({ alwaysAsk: true, now: () => LATER }).lookup(CPE)).resolves.toMatchObject({
+          status: 'found',
+          lookedUpAt: NOW.toISOString(),
+          advisories: [{ identifiers: ['CVE-2021-23017'] }],
+        });
+      });
+    });
+
     it('does not keep a failed lookup', async () => {
       fetchMock.mockRejectedValue(new Error('fetch failed'));
 
