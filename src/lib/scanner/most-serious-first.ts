@@ -4,6 +4,11 @@ interface Rated {
   severity: Severity;
 }
 
+interface Exploitable extends Rated {
+  /** The date CISA listed it as exploited in the wild, when it has. */
+  knownExploitedSince?: string;
+}
+
 /** Sorts the more serious of two rated things first. The one place the order of Severities is turned into a sort. */
 export const compareSeverity = (first: Rated, second: Rated): number =>
   SEVERITIES.indexOf(first.severity) - SEVERITIES.indexOf(second.severity);
@@ -13,3 +18,8 @@ export const compareSeverity = (first: Rated, second: Rated): number =>
  * Severity keep the order they were given in.
  */
 export const mostSeriousFirst = <Item extends Rated>(items: Item[]): Item[] => items.toSorted(compareSeverity);
+
+/** Advisories known to be exploited in the wild come first; the rest, and those among them, follow by Severity. */
+export const compareExploitedThenSeverity = (first: Exploitable, second: Exploitable): number =>
+  Number(second.knownExploitedSince !== undefined) - Number(first.knownExploitedSince !== undefined) ||
+  compareSeverity(first, second);

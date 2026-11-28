@@ -1,5 +1,6 @@
 import { buildObservation } from '@/lib/scanner/test-utils/observation-fixture';
-import type { Library } from '@/lib/scanner/types/AdvisorySet';
+import type { Advisory, Library } from '@/lib/scanner/types/AdvisorySet';
+import type { DetectedComponent } from '@/lib/scanner/types/DetectedComponent';
 
 import { componentFindings, contentPatternsOf, detectComponents, runtimeExpressionsOf } from './detect-components';
 
@@ -233,5 +234,68 @@ describe('componentFindings', () => {
 
   it('makes no Finding for a version no Advisory covers', () => {
     expect(findingsFor('3.7.1')).toEqual([]);
+  });
+
+  describe('with what the NVD listed', () => {
+    const nvdEntry = (id: string, overrides: Partial<Advisory> = {}): Advisory => ({
+      summary: `Description of ${id}.`,
+      severity: 'Medium',
+      identifiers: [id],
+      references: [`https://nvd.nist.gov/vuln/detail/${id}`],
+      range: null,
+      ...overrides,
+    });
+    const lookedUp = (version: string, ...advisories: Advisory[]): DetectedComponent => ({
+      name: 'jquery',
+      version,
+      sightings: [],
+      nvd: { status: 'found', advisories, lookedUpAt: '2026-11-28T12:00:00.000Z' },
+    });
+
+    it('reports a version that only the NVD lists Advisories for, as a Confirmed Finding', () => {
+      expect(
+        componentFindings([lookedUp('3.7.1', nvdEntry('CVE-2026-0001', { severity: 'Critical' }))], LIBRARIES)
+      ).toEqual([
+        {
+          kind: 'component',
+          component: 'jquery',
+          version: '3.7.1',
+          severity: 'Critical',
+          confidence: 'Confirmed',
+          advisories: [nvdEntry('CVE-2026-0001', { severity: 'Critical' })],
+          sightings: [],
+        },
+      ]);
+    });
+
+    it('lists a CVE that both sources name once, with what the NVD adds to it', () => {
+      const [finding] = componentFindings(
+        [lookedUp('1.6.2', nvdEntry('CVE-2020-11022', { knownExploitedSince: '2025-01-23' }))],
+        LIBRARIES
+      );
+
+      expect(finding?.advisories).toMatchObject([
+        { identifiers: ['CVE-2020-11022'], knownExploitedSince: '2025-01-23', range: { below: '3.5.0' } },
+        { identifiers: ['CVE-2011-4969'] },
+      ]);
+    });
+
+    it('takes the highest Severity even when a less serious Advisory known to be exploited is listed first', () => {
+      const [finding] = componentFindings(
+        [lookedUp('1.6.2', nvdEntry('CVE-2026-0002', { severity: 'Low', knownExploitedSince: '2026-03-01' }))],
+        LIBRARIES
+      );
+
+      expect([finding?.severity, finding?.advisories[0]?.identifiers]).toEqual(['High', ['CVE-2026-0002']]);
+    });
+
+    it.each([
+      ['the NVD could not be asked', { status: 'unavailable' }],
+      ['the scanner has no NVD name for it', { status: 'not-known' }],
+    ] as const)('matches the Retire.js data alone when %s', (_case, nvd) => {
+      const [finding] = componentFindings([{ name: 'jquery', version: '3.4.1', sightings: [], nvd }], LIBRARIES);
+
+      expect(finding?.advisories).toMatchObject([{ identifiers: ['CVE-2020-11022'] }]);
+    });
   });
 });

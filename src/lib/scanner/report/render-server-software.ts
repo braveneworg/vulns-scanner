@@ -2,7 +2,7 @@ import type { ComponentFinding } from '@/lib/scanner/types/Finding';
 import type { ScanResult } from '@/lib/scanner/types/ScanResult';
 import type { ServerSoftwareRecord } from '@/lib/scanner/types/ServerSoftwareRecord';
 
-import { formatScanDate } from './format-scan-time';
+import { describeNvdAnswer } from './render-nvd';
 import { escapeHtml, renderAdvisoryList, renderFindingArticle } from './report-parts';
 
 /**
@@ -13,10 +13,6 @@ import { escapeHtml, renderAdvisoryList, renderFindingArticle } from './report-p
 
 const WHY_UNCONFIRMED =
   'This rests on a version the Target reported about itself in a response header. The scan did not see the software: the version may be patched, incomplete or false, and many Advisories apply only when a particular module is enabled.';
-
-const NVD_NOTICE = 'This product uses data from the NVD API but is not endorsed or certified by the NVD.';
-
-const NVD_LIMIT = 'An Advisory the NVD has not yet analysed cannot be found this way.';
 
 const distributionCaveat = (distribution: string | null | undefined): string =>
   distribution == null
@@ -46,24 +42,23 @@ export const renderServerSoftware = (
 };
 
 const describeLookup = ({ lookup, lookedUpAt }: ServerSoftwareRecord): string => {
-  const date = escapeHtml(formatScanDate(lookedUpAt ?? ''));
   const sentences = new Map<ServerSoftwareRecord['lookup'], string>([
-    ['advisories', `Advisories found in the NVD on ${date}.`],
-    ['none', `the NVD listed no Advisories for this version on ${date}.`],
     ['unavailable', 'the NVD could not be reached, so this version was not checked.'],
     ['not-known', 'not checked, because the scanner has no NVD name for this product.'],
   ]);
 
-  return sentences.get(lookup) ?? '';
+  return sentences.get(lookup) ?? describeNvdAnswer(lookup === 'advisories', lookedUpAt ?? '');
 };
 
-/** What the scan found out about the server software a Target announced, or nothing when it announced none. */
+/**
+ * What the scan found out about the server software a Target announced, or
+ * nothing when it announced none. The NVD's notice follows the Coverage
+ * Statement's last lookup, not this list (`render-nvd.ts`).
+ */
 export const renderServerCoverage = ({ serverSoftware }: ScanResult): string => {
   if (serverSoftware.length === 0) {
     return '';
   }
-
-  const askedNvd = serverSoftware.some(({ lookup }) => lookup !== 'not-known');
 
   return `<h3>Server software</h3>
   <ul>
@@ -72,6 +67,5 @@ export const renderServerCoverage = ({ serverSoftware }: ScanResult): string => 
         (record) => `<li>${escapeHtml(record.product)} ${escapeHtml(record.version)}: ${describeLookup(record)}</li>`
       )
       .join('\n    ')}
-  </ul>
-  ${askedNvd ? `<p>${NVD_LIMIT}</p>\n  <p>${NVD_NOTICE}</p>` : ''}`;
+  </ul>`;
 };

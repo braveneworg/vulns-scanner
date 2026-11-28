@@ -3,15 +3,15 @@ import 'server-only';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import * as path from 'node:path';
 
-import { compareSeverity } from '@/lib/scanner/most-serious-first';
-import type { Advisory } from '@/lib/scanner/types/AdvisorySet';
-import { LOOKUP_UNAVAILABLE, type ServerAdvisoryLookup, type ServerLookup } from '@/lib/scanner/types/ServerLookup';
+import { compareExploitedThenSeverity } from '@/lib/scanner/most-serious-first';
+import { LOOKUP_UNAVAILABLE, type NvdAdvisoryLookup, type NvdLookup } from '@/lib/scanner/types/NvdLookup';
 import { type NvdCacheEntry, nvdCacheEntrySchema, nvdResponseSchema } from '@/lib/validation/nvd-response';
 import { waitFor } from '@/lib/wait-for';
 
 /**
- * Looks up, in the NVD, the Advisories published for a product and version a
- * Target announced (ADR 0004). Only that product and version are sent; the
+ * Looks up, in the NVD, the Advisories published for a product and version:
+ * server software a Target announced (ADR 0004), or a component the scan read
+ * from the code it served. Only that product and version are sent; the
  * Target's address never is. Answers are kept in a local, git-ignored folder.
  */
 
@@ -29,19 +29,20 @@ export interface NvdServiceOptions {
   cacheDirectory?: string;
   /** Sent in the `apiKey` header when present. A lookup must work without one. */
   apiKey?: string;
+  /**
+   * Asks NVD even when the local copy is recent, as a re-check does so that it
+   * finds what was published since. The local copy is still kept, and answers
+   * when NVD cannot be reached.
+   */
+  alwaysAsk?: boolean;
   fetch?: typeof fetch;
   pause?: (milliseconds: number) => Promise<void>;
   now?: () => Date;
 }
 
 export interface NvdService {
-  lookup: ServerAdvisoryLookup;
+  lookup: NvdAdvisoryLookup;
 }
-
-/** Advisories known to be exploited in the wild come first; the rest follow by Severity. */
-const exploitedThenSerious = (first: Advisory, second: Advisory): number =>
-  Number(second.knownExploitedSince !== undefined) - Number(first.knownExploitedSince !== undefined) ||
-  compareSeverity(first, second);
 
 const cacheFileFor = (cacheDirectory: string, cpeName: string): string =>
   path.join(cacheDirectory, `${cpeName.replaceAll(':', '_').replaceAll('*', '-')}.json`);
@@ -55,7 +56,7 @@ const readCache = async (cacheFile: string): Promise<NvdCacheEntry | null> => {
   }
 };
 
-const toLookup = ({ advisories, lookedUpAt }: NvdCacheEntry): ServerLookup => ({
+const toLookup = ({ advisories, lookedUpAt }: NvdCacheEntry): NvdLookup => ({
   status: 'found',
   advisories,
   lookedUpAt,
@@ -64,6 +65,7 @@ const toLookup = ({ advisories, lookedUpAt }: NvdCacheEntry): ServerLookup => ({
 export const createNvdService = ({
   cacheDirectory = NVD_CACHE_DIRECTORY,
   apiKey,
+  alwaysAsk = false,
   fetch: request = fetch,
   pause = waitFor,
   now = () => new Date(),
@@ -89,7 +91,11 @@ export const createNvdService = ({
 
       const { vulnerabilities } = nvdResponseSchema.parse(await response.json());
 
-      return { cpeName, lookedUpAt: now().toISOString(), advisories: vulnerabilities.toSorted(exploitedThenSerious) };
+      return {
+        cpeName,
+        lookedUpAt: now().toISOString(),
+        advisories: vulnerabilities.toSorted(compareExploitedThenSeverity),
+      };
     } catch {
       // NVD is sometimes unavailable. That must end as a line in the Coverage Statement, not a failed scan.
       return null;
@@ -106,7 +112,7 @@ export const createNvdService = ({
       const cached = await readCache(cacheFile);
       const isFresh = cached !== null && now().getTime() - new Date(cached.lookedUpAt).getTime() < CACHE_LIFETIME_MS;
 
-      if (cached !== null && isFresh) {
+      if (cached !== null && isFresh && !alwaysAsk) {
         return toLookup(cached);
       }
 

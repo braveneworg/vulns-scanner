@@ -1,16 +1,24 @@
 import 'server-only';
 
 import { isServerSoftwareFinding } from '@/lib/scanner/components/finding-source';
+import type { VersionRange } from '@/lib/scanner/components/version-compare';
 import { compareVersions } from '@/lib/scanner/components/version-compare';
 import { compareSeverity } from '@/lib/scanner/most-serious-first';
 import type { Advisory } from '@/lib/scanner/types/AdvisorySet';
 import { CONFIDENCES } from '@/lib/scanner/types/Confidence';
+import type { DetectedComponent } from '@/lib/scanner/types/DetectedComponent';
 import type { ComponentFinding, Finding, WeaknessFinding } from '@/lib/scanner/types/Finding';
 import { type Outcome, STOPPED_EARLY } from '@/lib/scanner/types/Outcome';
 import type { ScanResult } from '@/lib/scanner/types/ScanResult';
 import { SEVERITIES } from '@/lib/scanner/types/Severity';
 
 import { formatScanDate, formatScanTime } from './format-scan-time';
+import {
+  askedNvdAboutComponents,
+  describeComponentLookup,
+  nvdAnsweredForComponents,
+  renderNvdNotice,
+} from './render-nvd';
 import { renderServerCoverage, renderServerSoftware } from './render-server-software';
 import { escapeHtml, renderAdvisoryList, renderFindingArticle } from './report-parts';
 import { REPORT_STYLES } from './report-styles';
@@ -87,11 +95,23 @@ const renderWeakness = ({
   <p><strong>What to do:</strong> ${escapeHtml(remediation)}</p>`,
   });
 
-/** The lowest version that is past every listed Advisory's affected range. */
-const fixedVersion = (advisories: Advisory[]): string =>
-  advisories
-    .flatMap(({ range }) => (range === null ? [] : [range.below]))
-    .reduce((highest, below) => (compareVersions(below, highest) > 0 ? below : highest));
+/** The lowest version that is past every one of these affected ranges. */
+const fixedVersion = (first: VersionRange, rest: VersionRange[]): string =>
+  rest.reduce((highest, { below }) => (compareVersions(below, highest) > 0 ? below : highest), first.below);
+
+/**
+ * Names the version to update to only when every Advisory says which version
+ * fixed it. An NVD entry does not, and the version past the others' ranges
+ * could still be one it covers.
+ */
+const whatToDo = (component: string, advisories: Advisory[]): string => {
+  const ranges = advisories.flatMap(({ range }) => (range === null ? [] : [range]));
+  const [first, ...rest] = ranges;
+
+  return first === undefined || ranges.length < advisories.length
+    ? `Update ${component} to a version that no listed Advisory covers. Where an Advisory does not say which version fixed it, read it before choosing one.`
+    : `Update ${component} to ${escapeHtml(fixedVersion(first, rest))} or later.`;
+};
 
 const renderComponent = ({
   component,
@@ -109,7 +129,7 @@ const renderComponent = ({
     sightings,
     body: `<p>${advisories.length} published ${advisories.length === 1 ? 'Advisory covers' : 'Advisories cover'} this version of ${escapeHtml(component)}.</p>
   ${renderAdvisoryList(advisories)}
-  <p><strong>What to do:</strong> Update ${escapeHtml(component)} to ${escapeHtml(fixedVersion(advisories))} or later.</p>`,
+  <p><strong>What to do:</strong> ${whatToDo(escapeHtml(component), advisories)}</p>`,
   });
 
 const renderFinding = (finding: Finding, result: ScanResult): string => {
@@ -198,23 +218,31 @@ const describeUnexaminedScripts = (count: number): string => {
 
 /**
  * A re-check matches the components read from served code against newer
- * Advisory data. It asks the NVD nothing, so server software stays as it was.
+ * Retire.js data and asks the NVD about them again. It does not ask about
+ * server software, so what the Report says about that stays as of the scan.
  */
-const describeRecheck = (recheckedAt: string, announcedServerSoftware: boolean): string =>
+const describeRecheck = (recheckedAt: string, result: ScanResult): string =>
   `<p>Findings for components identified from the code the Target served were re-checked on ${escapeHtml(formatScanDate(recheckedAt))} without visiting the Target again.${
-    announcedServerSoftware
+    askedNvdAboutComponents(result)
+      ? ' Each component was looked up in the NVD again. The date given for it above is that of the answer used, which is an earlier one when the NVD could not be asked.'
+      : ''
+  }${
+    result.serverSoftware.length > 0
       ? ' Server software the Target announced was not looked up again: what the Report says about it is as of the scan.'
       : ''
   }</p>`;
 
-const renderComponentCoverage = ({
-  advisorySource,
-  advisoriesAsOf,
-  advisoriesRecheckedAt,
-  detectedComponents,
-  unexaminedScriptCount,
-  serverSoftware,
-}: ScanResult): string => {
+const describeComponent = ({ name, version, nvd }: DetectedComponent): string =>
+  `${escapeHtml(name)} ${escapeHtml(version)}${nvd === undefined ? '' : `: ${describeComponentLookup(nvd)}`}`;
+
+const describeSources = (result: ScanResult, advisorySource: string, advisoriesAsOf: string): string =>
+  `Advisories came from the ${escapeHtml(advisorySource)}, current as of ${escapeHtml(formatScanDate(advisoriesAsOf))}${
+    nvdAnsweredForComponents(result) ? ', and from the NVD on the date given for each component' : ''
+  }.`;
+
+const renderComponentCoverage = (result: ScanResult): string => {
+  const { advisorySource, advisoriesAsOf, advisoriesRecheckedAt, detectedComponents, unexaminedScriptCount } = result;
+
   if (advisorySource === null || advisoriesAsOf === null) {
     return '<p>No Advisory data was used, so components were not matched against Advisories.</p>';
   }
@@ -223,17 +251,16 @@ const renderComponentCoverage = ({
     detectedComponents.length === 0
       ? '<p>No third-party components were identified.</p>'
       : `<ul>
-    ${detectedComponents.map(({ name, version }) => `<li>${escapeHtml(name)} ${escapeHtml(version)}</li>`).join('\n    ')}
+    ${detectedComponents.map((component) => `<li>${describeComponent(component)}</li>`).join('\n    ')}
   </ul>`;
 
-  const recheckNote =
-    advisoriesRecheckedAt === null ? '' : describeRecheck(advisoriesRecheckedAt, serverSoftware.length > 0);
+  const recheckNote = advisoriesRecheckedAt === null ? '' : describeRecheck(advisoriesRecheckedAt, result);
 
   return `<h3>Detected Components</h3>
   ${components}
   <p>${DETECTION_LIMIT}</p>
   ${describeUnexaminedScripts(unexaminedScriptCount)}
-  <p>Advisories came from the ${escapeHtml(advisorySource)}, current as of ${escapeHtml(formatScanDate(advisoriesAsOf))}.</p>
+  <p>${describeSources(result, advisorySource, advisoriesAsOf)}</p>
   ${recheckNote}`;
 };
 
@@ -267,6 +294,7 @@ const renderCoverage = (result: ScanResult): string => {
   </ul>
   ${renderComponentCoverage(result)}
   ${renderServerCoverage(result)}
+  ${renderNvdNotice(result)}
   <h3>Checks performed</h3>
   <ul>
     ${checksPerformed.map((title) => `<li>${escapeHtml(title)}</li>`).join('\n    ')}

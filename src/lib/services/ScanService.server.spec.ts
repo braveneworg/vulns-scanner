@@ -1,7 +1,7 @@
 import { buildObservation, findingNames, headersWith } from '@/lib/scanner/test-utils/observation-fixture';
 import type { Advisory } from '@/lib/scanner/types/AdvisorySet';
+import type { NvdAdvisoryLookup, NvdLookup } from '@/lib/scanner/types/NvdLookup';
 import type { ScanResult } from '@/lib/scanner/types/ScanResult';
-import type { ServerAdvisoryLookup, ServerLookup } from '@/lib/scanner/types/ServerLookup';
 
 import { runScan } from './ScanService';
 
@@ -17,9 +17,9 @@ const advisory = (id: string, severity: Advisory['severity'], knownExploitedSinc
   ...(knownExploitedSince === undefined ? {} : { knownExploitedSince }),
 });
 
-const found = (...advisories: Advisory[]): ServerLookup => ({ status: 'found', advisories, lookedUpAt: LOOKED_UP_AT });
+const found = (...advisories: Advisory[]): NvdLookup => ({ status: 'found', advisories, lookedUpAt: LOOKED_UP_AT });
 
-const scan = (banner: string, lookupServerAdvisories?: ServerAdvisoryLookup): Promise<ScanResult> =>
+const scan = (banner: string, lookupNvdAdvisories?: NvdAdvisoryLookup): Promise<ScanResult> =>
   runScan({
     entry: { enteredAddress: 'example.com', candidates: ['https://example.com/'], schemeTyped: true },
     browser: {
@@ -31,13 +31,13 @@ const scan = (banner: string, lookupServerAdvisories?: ServerAdvisoryLookup): Pr
       readRobotsFile: () => Promise.resolve({ status: 'missing' }),
       checkPlainHttp: () => Promise.resolve('not-checked'),
     },
-    lookupServerAdvisories,
+    lookupNvdAdvisories,
     pause: () => Promise.resolve(),
   });
 
 describe('runScan server software', () => {
   it('looks up the product and version a Target announced', async () => {
-    const lookup = vi.fn<ServerAdvisoryLookup>(() => Promise.resolve(found()));
+    const lookup = vi.fn<NvdAdvisoryLookup>(() => Promise.resolve(found()));
 
     await scan('nginx/1.18.0', lookup);
 
@@ -107,7 +107,7 @@ describe('runScan server software', () => {
   });
 
   it('does not look up software it has no NVD name for, and records that', async () => {
-    const lookup = vi.fn<ServerAdvisoryLookup>(() => Promise.resolve(found()));
+    const lookup = vi.fn<NvdAdvisoryLookup>(() => Promise.resolve(found()));
 
     await expect(scan('SimpleHTTP/0.6', lookup)).resolves.toMatchObject({
       serverSoftware: [{ product: 'SimpleHTTP', version: '0.6', lookup: 'not-known', lookedUpAt: null }],
@@ -116,7 +116,7 @@ describe('runScan server software', () => {
   });
 
   it('looks up each product in a banner, one after another', async () => {
-    const lookup = vi.fn<ServerAdvisoryLookup>(() => Promise.resolve(found()));
+    const lookup = vi.fn<NvdAdvisoryLookup>(() => Promise.resolve(found()));
 
     await scan('Apache/2.4.41 OpenSSL/1.1.1f', lookup);
 

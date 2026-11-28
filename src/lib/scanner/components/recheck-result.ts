@@ -9,7 +9,9 @@ import { isServerSoftwareFinding } from './finding-source';
  * Matches a saved scan against Advisory data again, without visiting the
  * Target. The components the scan detected are fixed; which Advisories cover
  * them changes as new ones are published, so component Findings are rebuilt
- * and everything the scan itself observed is left as it was.
+ * from the newer Retire.js data together with the NVD answer each component
+ * carries, and everything the scan itself observed is left as it was. It asks
+ * nothing itself: the re-check asks the NVD again before calling it.
  *
  * It cannot find a library the scan did not recognise at the time: that needs
  * a new scan.

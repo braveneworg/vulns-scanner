@@ -2,8 +2,8 @@ import 'server-only';
 
 import { mostSeriousFirst } from '@/lib/scanner/most-serious-first';
 import type { ComponentFinding } from '@/lib/scanner/types/Finding';
+import { LOOKUP_UNAVAILABLE, type NvdAdvisoryLookup, type NvdLookup } from '@/lib/scanner/types/NvdLookup';
 import type { Observation } from '@/lib/scanner/types/Observation';
-import { LOOKUP_UNAVAILABLE, type ServerAdvisoryLookup, type ServerLookup } from '@/lib/scanner/types/ServerLookup';
 import type { ServerSoftwareRecord } from '@/lib/scanner/types/ServerSoftwareRecord';
 
 import { detectServerSoftware, type ServerSoftware } from './server-software';
@@ -20,7 +20,7 @@ interface Examined {
   finding: ComponentFinding | null;
 }
 
-const toFinding = ({ product, version, sightings }: ServerSoftware, lookup: ServerLookup): ComponentFinding | null => {
+const toFinding = ({ product, version, sightings }: ServerSoftware, lookup: NvdLookup): ComponentFinding | null => {
   if (lookup.status !== 'found') {
     return null;
   }
@@ -43,7 +43,7 @@ const toFinding = ({ product, version, sightings }: ServerSoftware, lookup: Serv
       };
 };
 
-const describeLookup = (lookup: ServerLookup, finding: ComponentFinding | null): ServerSoftwareRecord['lookup'] => {
+const describeLookup = (lookup: NvdLookup, finding: ComponentFinding | null): ServerSoftwareRecord['lookup'] => {
   if (lookup.status === 'unavailable') {
     return 'unavailable';
   }
@@ -51,7 +51,7 @@ const describeLookup = (lookup: ServerLookup, finding: ComponentFinding | null):
   return finding === null ? 'none' : 'advisories';
 };
 
-const examineOne = async (software: ServerSoftware, lookUp: ServerAdvisoryLookup): Promise<Examined> => {
+const examineOne = async (software: ServerSoftware, lookUp: NvdAdvisoryLookup): Promise<Examined> => {
   const { product, version, distribution, cpeName } = software;
 
   if (cpeName === null) {
@@ -81,7 +81,7 @@ const examineOne = async (software: ServerSoftware, lookUp: ServerAdvisoryLookup
  */
 export const examineServerSoftware = async (
   observations: Observation[],
-  lookUp: ServerAdvisoryLookup
+  lookUp: NvdAdvisoryLookup
 ): Promise<ServerExamination> => {
   const examined: Examined[] = [];
 

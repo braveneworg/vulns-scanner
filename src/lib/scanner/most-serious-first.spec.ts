@@ -1,6 +1,6 @@
 import type { Severity } from '@/lib/scanner/types/Severity';
 
-import { compareSeverity, mostSeriousFirst } from './most-serious-first';
+import { compareExploitedThenSeverity, compareSeverity, mostSeriousFirst } from './most-serious-first';
 
 describe('mostSeriousFirst', () => {
   const item = (name: string, severity: Severity) => ({ name, severity });
@@ -31,5 +31,23 @@ describe('mostSeriousFirst', () => {
     ['Medium', 'Medium', 0],
   ] as const)('compares %s with %s as %i', (first, second, sign) => {
     expect(Math.sign(compareSeverity({ severity: first }, { severity: second }))).toBe(sign);
+  });
+});
+
+describe('compareExploitedThenSeverity', () => {
+  const exploited = (severity: Severity) => ({ severity, knownExploitedSince: '2025-01-23' });
+
+  it('puts an Advisory known to be exploited ahead of a more serious one that is not', () => {
+    expect(Math.sign(compareExploitedThenSeverity(exploited('Low'), { severity: 'Critical' }))).toBe(-1);
+  });
+
+  it.each([
+    ['neither is known to be exploited', { severity: 'Critical' }, { severity: 'Low' }],
+    ['both are known to be exploited', exploited('Critical'), exploited('Low')],
+  ] as const)('orders two by Severity when %s', (_case, first, second) => {
+    expect([
+      Math.sign(compareExploitedThenSeverity(first, second)),
+      Math.sign(compareExploitedThenSeverity(second, first)),
+    ]).toEqual([-1, 1]);
   });
 });

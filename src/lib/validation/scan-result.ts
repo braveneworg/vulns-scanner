@@ -48,6 +48,13 @@ const componentSchema = z.object({
   sightings: sightingsSchema,
 });
 
+/** What the NVD listed for a Detected Component when the scan asked. */
+const componentNvdLookupSchema = z.discriminatedUnion('status', [
+  z.object({ status: z.literal('found'), advisories: z.array(advisorySchema), lookedUpAt: z.iso.datetime() }),
+  z.object({ status: z.literal('unavailable') }),
+  z.object({ status: z.literal('not-known') }),
+]);
+
 const findingSchema = z.discriminatedUnion('kind', [weaknessSchema, componentSchema]);
 
 /**
@@ -81,6 +88,14 @@ export const scanResultSchema: z.ZodType<ScanResult> = z.object({
       lookedUpAt: z.string().nullable(),
     })
   ),
-  detectedComponents: z.array(z.object({ name: z.string(), version: z.string(), sightings: sightingsSchema })),
+  detectedComponents: z.array(
+    z.object({
+      name: z.string(),
+      version: z.string(),
+      sightings: sightingsSchema,
+      // Absent from results saved before components were looked up in the NVD.
+      nvd: componentNvdLookupSchema.optional(),
+    })
+  ),
   checksPerformed: z.array(z.string()),
 });

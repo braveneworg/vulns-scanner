@@ -4,6 +4,7 @@ import 'server-only';
 
 import { revalidatePath } from 'next/cache';
 
+import { nvdApiKey } from '@/lib/nvd-api-key';
 import { loadAdvisorySet } from '@/lib/repositories/AdvisoryRepository';
 import { createReportRepository } from '@/lib/repositories/ReportRepository';
 import { openBrowserSession } from '@/lib/scanner/browser/browser-session';
@@ -11,7 +12,7 @@ import { CODE_PATTERNS } from '@/lib/scanner/checks/code-patterns';
 import { SECRET_PATTERNS } from '@/lib/scanner/checks/secret-patterns';
 import { contentPatternsOf, runtimeExpressionsOf } from '@/lib/scanner/components/detect-components';
 import { renderReport } from '@/lib/scanner/report/render-report';
-import { beginScan, endScan, type ScanHandle } from '@/lib/services/ActiveScanService';
+import { beginScan, endScan, isRechecking, type ScanHandle } from '@/lib/services/ActiveScanService';
 import { createNvdService } from '@/lib/services/NvdService';
 import { runScan } from '@/lib/services/ScanService';
 import { type EntryAddresses, parseEnteredAddress, startScanInputSchema } from '@/lib/validation/entered-address';
@@ -32,21 +33,12 @@ const failed = (error: string): StartScanResult => ({ success: false, reason: 'f
 const MESSAGES = {
   invalid: 'Enter a web address, for example example.com.',
   busy: 'A scan is already running. Wait for it to finish.',
+  rechecking: 'A Report is being re-checked. Start the scan when it has finished.',
   cancelled: 'The scan was cancelled.',
   browserMissing:
     'The headless browser is not installed. Run "pnpm exec playwright-core install chromium-headless-shell" and try again.',
   failed: 'The scan could not be completed. Try again.',
 } as const;
-
-/**
- * An NVD API key is optional: it only raises the rate limit, and a scan must
- * work without one. When set it is a secret, so it lives in the environment.
- */
-const nvdApiKey = (): string | undefined => {
-  const key = process.env.NVD_API_KEY?.trim();
-
-  return key === undefined || key === '' ? undefined : key;
-};
 
 const scanAndSave = async (entry: EntryAddresses, { signal, reportProgress }: ScanHandle): Promise<StartedScan> => {
   // Read first: a scan that cannot match components should fail before a browser is started.
@@ -68,7 +60,7 @@ const scanAndSave = async (entry: EntryAddresses, { signal, reportProgress }: Sc
       entry,
       browser: session,
       advisories,
-      lookupServerAdvisories: createNvdService({ apiKey: nvdApiKey() }).lookup,
+      lookupNvdAdvisories: createNvdService({ apiKey: nvdApiKey() }).lookup,
       signal,
       onProgress: reportProgress,
     });
@@ -108,6 +100,11 @@ export const startScan = async (input: unknown): Promise<StartScanResult> => {
 
   if (!entry.success) {
     return failed(entry.error);
+  }
+
+  // A re-check asks the NVD too, and the two at once would ask faster than it allows.
+  if (isRechecking()) {
+    return failed(MESSAGES.rechecking);
   }
 
   const handle = beginScan(entry.data.enteredAddress);

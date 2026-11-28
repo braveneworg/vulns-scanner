@@ -1,5 +1,6 @@
 import { buildObservation, findingNames, headersWith } from '@/lib/scanner/test-utils/observation-fixture';
-import type { AdvisorySet } from '@/lib/scanner/types/AdvisorySet';
+import type { Advisory, AdvisorySet } from '@/lib/scanner/types/AdvisorySet';
+import type { NvdAdvisoryLookup } from '@/lib/scanner/types/NvdLookup';
 import type { PageLoad } from '@/lib/scanner/types/PageLoad';
 import type { ScanResult } from '@/lib/scanner/types/ScanResult';
 
@@ -133,5 +134,113 @@ describe('runScan component detection', () => {
       detectedComponents: [],
       findings: [{ kind: 'weakness' }, { kind: 'weakness' }],
     });
+  });
+});
+
+describe('runScan looking Detected Components up in the NVD', () => {
+  const JQUERY_CPE = 'cpe:2.3:a:jquery:jquery:3.4.1:*:*:*:*:*:*:*';
+  const LOOKED_UP_AT = '2026-11-28T12:00:00.000Z';
+  const newer: Advisory = {
+    summary: 'Description of CVE-2026-0001.',
+    severity: 'Critical',
+    identifiers: ['CVE-2026-0001'],
+    references: ['https://nvd.nist.gov/vuln/detail/CVE-2026-0001'],
+    range: null,
+  };
+  const listing =
+    (...listed: Advisory[]): NvdAdvisoryLookup =>
+    () =>
+      Promise.resolve({ status: 'found', advisories: listed, lookedUpAt: LOOKED_UP_AT });
+
+  const scanLookingUp = (
+    lookupNvdAdvisories: NvdAdvisoryLookup,
+    { load = home, signal }: { load?: PageLoad; signal?: AbortSignal } = {}
+  ): Promise<ScanResult> =>
+    runScan({
+      entry: { enteredAddress: 'example.com', candidates: ['https://example.com/'], schemeTyped: true },
+      browser: {
+        loadPage: () => Promise.resolve(load),
+        readRobotsFile: () => Promise.resolve({ status: 'missing' }),
+        checkPlainHttp: () => Promise.resolve('not-checked'),
+      },
+      advisories,
+      lookupNvdAdvisories,
+      signal,
+      pause: () => Promise.resolve(),
+    });
+
+  it('asks the NVD about a Detected Component by the name the NVD files it under', async () => {
+    const lookUp = vi.fn(listing());
+
+    await scanLookingUp(lookUp);
+
+    expect(lookUp).toHaveBeenCalledWith(JQUERY_CPE);
+  });
+
+  it('reports the Advisories the NVD lists together with the Retire.js ones, in one Finding', async () => {
+    const { findings } = await scanLookingUp(listing(newer));
+
+    expect(findings.find((finding) => finding.kind === 'component' && finding.component === 'jquery')).toMatchObject({
+      severity: 'Critical',
+      confidence: 'Confirmed',
+      advisories: [{ identifiers: ['CVE-2026-0001'] }, { identifiers: ['CVE-2020-11022'] }],
+    });
+  });
+
+  it('reports a version no Retire.js Advisory covers when the NVD lists one', async () => {
+    const page: PageLoad = {
+      kind: 'loaded',
+      observation: buildObservation({ scriptAddresses: ['https://example.com/js/jquery-3.7.1.js'] }),
+    };
+    const { findings } = await scanLookingUp(listing(newer), { load: page });
+
+    expect(findingNames(findings)).toEqual(['jquery@3.7.1']);
+  });
+
+  it('records what the NVD answered on each Detected Component', async () => {
+    const { detectedComponents } = await scanLookingUp(listing(newer));
+
+    expect(detectedComponents.find(({ name }) => name === 'jquery')?.nvd).toEqual({
+      status: 'found',
+      advisories: [newer],
+      lookedUpAt: LOOKED_UP_AT,
+    });
+  });
+
+  it('asks about components and announced server software through the same lookup', async () => {
+    const lookUp = vi.fn(listing());
+    const announcing: PageLoad = {
+      kind: 'loaded',
+      observation: buildObservation({
+        headers: headersWith({ Server: 'nginx/1.18.0' }),
+        scriptAddresses: ['https://example.com/js/jquery-3.4.1.js'],
+      }),
+    };
+
+    await scanLookingUp(lookUp, { load: announcing });
+
+    expect(lookUp.mock.calls.map(([cpeName]) => cpeName)).toEqual(
+      expect.arrayContaining([JQUERY_CPE, 'cpe:2.3:a:f5:nginx:1.18.0:*:*:*:*:*:*:*'])
+    );
+  });
+
+  it('asks nothing more once the scan is cancelled, and rejects with the reason', async () => {
+    const controller = new AbortController();
+    const reason = new Error('Cancelled by the user.');
+    const lookUp = vi.fn<NvdAdvisoryLookup>(() => {
+      controller.abort(reason);
+
+      return Promise.resolve({ status: 'found', advisories: [], lookedUpAt: LOOKED_UP_AT });
+    });
+    const announcing: PageLoad = {
+      kind: 'loaded',
+      observation: buildObservation({
+        headers: headersWith({ Server: 'nginx/1.18.0' }),
+        scriptAddresses: ['https://example.com/js/jquery-3.4.1.js'],
+      }),
+    };
+
+    await expect(scanLookingUp(lookUp, { load: announcing, signal: controller.signal })).rejects.toBe(reason);
+    expect(lookUp).toHaveBeenCalledOnce();
   });
 });

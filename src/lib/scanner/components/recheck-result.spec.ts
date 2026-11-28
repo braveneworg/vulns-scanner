@@ -106,6 +106,33 @@ describe('recheckResult', () => {
     expect(findingNames(findings)).toEqual(['missing-hsts']);
   });
 
+  it('combines the newer Advisory data with the NVD answer each component carries, asking nothing itself', () => {
+    const fromNvd = advisory({
+      summary: 'Description of CVE-2026-0001.',
+      identifiers: ['CVE-2026-0001'],
+      severity: 'Critical',
+      range: null,
+    });
+    const lookedUp = {
+      ...savedResult,
+      detectedComponents: [
+        {
+          name: 'jquery',
+          version: '3.4.1',
+          sightings: SIGHTINGS,
+          nvd: { status: 'found' as const, advisories: [fromNvd], lookedUpAt: '2026-11-14T10:00:04.000Z' },
+        },
+      ],
+    };
+    const { findings } = recheckResult(lookedUp, advisorySet([advisory({})]), NOW);
+
+    expect(findings[0]).toMatchObject({
+      component: 'jquery',
+      severity: 'Critical',
+      advisories: [{ identifiers: ['CVE-2026-0001'] }, { identifiers: ['CVE-2020-11022'] }],
+    });
+  });
+
   it('leaves Weaknesses exactly as the scan observed them', () => {
     const { findings } = recheckResult(savedResult, advisorySet([]), NOW);
 
