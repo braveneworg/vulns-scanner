@@ -8,6 +8,7 @@ import { detectBlock } from '@/lib/scanner/detect-block';
 import { mostSeriousFirst } from '@/lib/scanner/most-serious-first';
 import { examineServerSoftware } from '@/lib/scanner/server/examine-server-software';
 import type { AdvisorySet, Library } from '@/lib/scanner/types/AdvisorySet';
+import { LOOKUP_UNAVAILABLE, type NvdAdvisoryLookup } from '@/lib/scanner/types/NvdLookup';
 import type { Observation } from '@/lib/scanner/types/Observation';
 import type { Outcome } from '@/lib/scanner/types/Outcome';
 import type { PageLoad } from '@/lib/scanner/types/PageLoad';
@@ -16,7 +17,6 @@ import type { PlainHttpBehaviour } from '@/lib/scanner/types/PlainHttpBehaviour'
 import type { RobotsFile } from '@/lib/scanner/types/RobotsFile';
 import type { ScanBrowser } from '@/lib/scanner/types/ScanBrowser';
 import type { ScanResult } from '@/lib/scanner/types/ScanResult';
-import { LOOKUP_UNAVAILABLE, type ServerAdvisoryLookup } from '@/lib/scanner/types/ServerLookup';
 import type { EntryAddresses } from '@/lib/validation/entered-address';
 import { waitFor } from '@/lib/wait-for';
 
@@ -43,7 +43,7 @@ export interface RunScanOptions {
   signal?: AbortSignal;
   onProgress?: (progress: ScanProgress) => void;
   /** Asks which Advisories cover server software a Target announced. Without it, that software is not checked. */
-  lookupServerAdvisories?: ServerAdvisoryLookup;
+  lookupNvdAdvisories?: NvdAdvisoryLookup;
 }
 
 type CrawlOptions = Required<Pick<RunScanOptions, 'browser' | 'pause' | 'pageBudget' | 'onProgress'>> &
@@ -236,7 +236,7 @@ const withDefaults = ({
   pause = waitFor,
   pageBudget = PAGE_BUDGET,
   onProgress = () => undefined,
-  lookupServerAdvisories = () => Promise.resolve(LOOKUP_UNAVAILABLE),
+  lookupNvdAdvisories = () => Promise.resolve(LOOKUP_UNAVAILABLE),
   advisories,
   ...given
 }: RunScanOptions): ResolvedOptions => ({
@@ -245,7 +245,7 @@ const withDefaults = ({
   pause,
   pageBudget,
   onProgress,
-  lookupServerAdvisories,
+  lookupNvdAdvisories,
   ...advisoryFacts(advisories),
 });
 
@@ -277,7 +277,7 @@ const examineTarget = async (
   const plainHttp = await scan.browser.checkPlainHttp(target).catch((): PlainHttpBehaviour => 'unknown');
   const crawl = await crawlFrom(startCrawlContext({ ...entryObservation, plainHttp }, robots, scan.entry), scan);
   const components = detectComponents(crawl.observations, scan.libraries);
-  const server = await examineServerSoftware(crawl.observations, scan.lookupServerAdvisories);
+  const server = await examineServerSoftware(crawl.observations, scan.lookupNvdAdvisories);
 
   return {
     outcome: crawl.outcome,

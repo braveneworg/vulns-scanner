@@ -68,7 +68,7 @@ const scanAndSave = async (entry: EntryAddresses, { signal, reportProgress }: Sc
       entry,
       browser: session,
       advisories,
-      lookupServerAdvisories: createNvdService({ apiKey: nvdApiKey() }).lookup,
+      lookupNvdAdvisories: createNvdService({ apiKey: nvdApiKey() }).lookup,
       signal,
       onProgress: reportProgress,
     });

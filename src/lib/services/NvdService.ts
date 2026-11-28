@@ -5,7 +5,7 @@ import * as path from 'node:path';
 
 import { compareSeverity } from '@/lib/scanner/most-serious-first';
 import type { Advisory } from '@/lib/scanner/types/AdvisorySet';
-import { LOOKUP_UNAVAILABLE, type ServerAdvisoryLookup, type ServerLookup } from '@/lib/scanner/types/ServerLookup';
+import { LOOKUP_UNAVAILABLE, type NvdAdvisoryLookup, type NvdLookup } from '@/lib/scanner/types/NvdLookup';
 import { type NvdCacheEntry, nvdCacheEntrySchema, nvdResponseSchema } from '@/lib/validation/nvd-response';
 import { waitFor } from '@/lib/wait-for';
 
@@ -35,7 +35,7 @@ export interface NvdServiceOptions {
 }
 
 export interface NvdService {
-  lookup: ServerAdvisoryLookup;
+  lookup: NvdAdvisoryLookup;
 }
 
 /** Advisories known to be exploited in the wild come first; the rest follow by Severity. */
@@ -55,7 +55,7 @@ const readCache = async (cacheFile: string): Promise<NvdCacheEntry | null> => {
   }
 };
 
-const toLookup = ({ advisories, lookedUpAt }: NvdCacheEntry): ServerLookup => ({
+const toLookup = ({ advisories, lookedUpAt }: NvdCacheEntry): NvdLookup => ({
   status: 'found',
   advisories,
   lookedUpAt,
