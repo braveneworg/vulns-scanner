@@ -1,7 +1,10 @@
 import { revalidatePath } from 'next/cache';
 
 import { loadAdvisorySet } from '@/lib/repositories/AdvisoryRepository';
+import type { Advisory } from '@/lib/scanner/types/AdvisorySet';
+import type { NvdAdvisoryLookup } from '@/lib/scanner/types/NvdLookup';
 import type { ScanResult } from '@/lib/scanner/types/ScanResult';
+import { createNvdService } from '@/lib/services/NvdService';
 
 import { recheckReport } from './recheck-report';
 
@@ -9,11 +12,23 @@ const { readResult, replace } = vi.hoisted(() => ({ readResult: vi.fn(), replace
 
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 vi.mock('@/lib/repositories/AdvisoryRepository', () => ({ loadAdvisorySet: vi.fn() }));
+vi.mock('@/lib/services/NvdService', () => ({ createNvdService: vi.fn() }));
 vi.mock('@/lib/repositories/ReportRepository', () => ({
   createReportRepository: () => ({ readResult, replace }),
 }));
 
 const REPORT_ID = '20261114T100000123Z-example.com';
+const JQUERY_CPE = 'cpe:2.3:a:jquery:jquery:3.4.1:*:*:*:*:*:*:*';
+const RECHECKED_AT = '2027-03-02T09:30:00.000Z';
+const lookupInNvd = vi.fn<NvdAdvisoryLookup>();
+
+const nvdEntry = (id: string): Advisory => ({
+  summary: `Description of ${id}.`,
+  severity: 'Critical',
+  identifiers: [id],
+  references: [`https://nvd.nist.gov/vuln/detail/${id}`],
+  range: null,
+});
 
 const savedResult: ScanResult = {
   enteredAddress: 'example.com',
@@ -42,6 +57,8 @@ describe('recheckReport', () => {
     vi.useFakeTimers({ now: new Date('2027-03-02T09:30:00.000Z') });
     readResult.mockResolvedValue(savedResult);
     replace.mockResolvedValue(undefined);
+    lookupInNvd.mockResolvedValue({ status: 'found', advisories: [], lookedUpAt: RECHECKED_AT });
+    vi.mocked(createNvdService).mockReturnValue({ lookup: lookupInNvd });
     vi.mocked(loadAdvisorySet).mockResolvedValue({
       sourceName: 'Retire.js repository',
       asOf: '2027-03-01T00:00:00Z',
@@ -65,6 +82,7 @@ describe('recheckReport', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+    vi.unstubAllEnvs();
   });
 
   it('says how current the Advisory data it was re-checked against is', async () => {
@@ -85,6 +103,71 @@ describe('recheckReport', () => {
       }),
       expect.stringContaining('CVE-2027-0001')
     );
+  });
+
+  describe('asking the NVD again', () => {
+    const recheckedResult = (): ScanResult => replace.mock.calls[0]?.[1] as ScanResult;
+
+    it('asks about each component the scan detected', async () => {
+      await recheckReport({ reportId: REPORT_ID });
+
+      expect(lookupInNvd).toHaveBeenCalledExactlyOnceWith(JQUERY_CPE);
+    });
+
+    it('adds an Advisory the NVD has listed since the scan, to the result and to its Report', async () => {
+      lookupInNvd.mockResolvedValue({
+        status: 'found',
+        advisories: [nvdEntry('CVE-2027-0002')],
+        lookedUpAt: RECHECKED_AT,
+      });
+
+      await recheckReport({ reportId: REPORT_ID });
+
+      expect([
+        recheckedResult().findings.flatMap((finding) => (finding.kind === 'component' ? finding.advisories : [])),
+        replace.mock.calls[0]?.[2],
+      ]).toEqual([
+        [
+          expect.objectContaining({ identifiers: ['CVE-2027-0002'] }),
+          expect.objectContaining({ identifiers: ['CVE-2027-0001'] }),
+        ],
+        expect.stringContaining('CVE-2027-0002'),
+      ]);
+    });
+
+    it('keeps what the NVD listed at the scan when it cannot be asked now', async () => {
+      const atScan = {
+        status: 'found' as const,
+        advisories: [nvdEntry('CVE-2026-0001')],
+        lookedUpAt: '2026-11-14T10:00:04.000Z',
+      };
+
+      readResult.mockResolvedValue({
+        ...savedResult,
+        detectedComponents: [{ name: 'jquery', version: '3.4.1', sightings: [], nvd: atScan }],
+      });
+      lookupInNvd.mockResolvedValue({ status: 'unavailable' });
+
+      await recheckReport({ reportId: REPORT_ID });
+
+      expect(recheckedResult().detectedComponents[0]?.nvd).toEqual(atScan);
+    });
+
+    it('passes on an NVD key set in the environment', async () => {
+      vi.stubEnv('NVD_API_KEY', 'placeholder-key');
+
+      await recheckReport({ reportId: REPORT_ID });
+
+      expect(createNvdService).toHaveBeenCalledExactlyOnceWith({ apiKey: 'placeholder-key' });
+    });
+
+    it('asks without a key when none is set', async () => {
+      vi.stubEnv('NVD_API_KEY', '');
+
+      await recheckReport({ reportId: REPORT_ID });
+
+      expect(createNvdService).toHaveBeenCalledExactlyOnceWith({ apiKey: undefined });
+    });
   });
 
   it('refreshes the list of past Reports', async () => {

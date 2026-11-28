@@ -4,10 +4,13 @@ import 'server-only';
 
 import { revalidatePath } from 'next/cache';
 
+import { nvdApiKey } from '@/lib/nvd-api-key';
 import { loadAdvisorySet } from '@/lib/repositories/AdvisoryRepository';
 import { createReportRepository } from '@/lib/repositories/ReportRepository';
+import { lookUpComponents } from '@/lib/scanner/components/look-up-components';
 import { recheckResult } from '@/lib/scanner/components/recheck-result';
 import { renderReport } from '@/lib/scanner/report/render-report';
+import { createNvdService } from '@/lib/services/NvdService';
 import { recheckReportInputSchema } from '@/lib/validation/scan-result';
 
 export interface RecheckedReport {
@@ -26,7 +29,9 @@ const MESSAGES = {
 /**
  * Matches a saved scan against the current Advisory data and regenerates its
  * Report in place. The Target is not visited: only the components the scan
- * already detected are looked up again.
+ * already detected are looked up again, in the local Retire.js data and in the
+ * NVD, which is asked about each one in turn and so takes a few seconds apiece.
+ * Server software the Target announced is not looked up again.
  */
 export const recheckReport = async (input: unknown): Promise<RecheckReportResult> => {
   const parsedInput = recheckReportInputSchema.safeParse(input);
@@ -45,7 +50,12 @@ export const recheckReport = async (input: unknown): Promise<RecheckReportResult
       return { success: false, error: MESSAGES.unreadable };
     }
 
-    const rechecked = recheckResult(saved, advisories, new Date());
+    // An answer the NVD cannot give now leaves the one from the scan in place.
+    const detectedComponents = await lookUpComponents(
+      saved.detectedComponents,
+      createNvdService({ apiKey: nvdApiKey() }).lookup
+    );
+    const rechecked = recheckResult({ ...saved, detectedComponents }, advisories, new Date());
 
     await repository.replace(reportId, rechecked, renderReport(rechecked));
     revalidatePath('/');

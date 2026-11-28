@@ -218,13 +218,13 @@ const describeUnexaminedScripts = (count: number): string => {
 
 /**
  * A re-check matches the components read from served code against newer
- * Retire.js data. It asks the NVD nothing, so what the NVD listed, for server
- * software and for components alike, stays as it was at the scan.
+ * Retire.js data and asks the NVD about them again. It does not ask about
+ * server software, so what the Report says about that stays as of the scan.
  */
 const describeRecheck = (recheckedAt: string, result: ScanResult): string =>
   `<p>Findings for components identified from the code the Target served were re-checked on ${escapeHtml(formatScanDate(recheckedAt))} without visiting the Target again.${
     askedNvdAboutComponents(result)
-      ? ' Components were not looked up in the NVD again: what it listed for them is as of the scan.'
+      ? ' Each component was looked up in the NVD again. The date given for it above is that of the answer used, which is the scan’s when the NVD could not be asked.'
       : ''
   }${
     result.serverSoftware.length > 0

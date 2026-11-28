@@ -106,7 +106,7 @@ describe('recheckResult', () => {
     expect(findingNames(findings)).toEqual(['missing-hsts']);
   });
 
-  it('combines the newer Advisory data with what the NVD listed at the scan, without asking it again', () => {
+  it('combines the newer Advisory data with the NVD answer each component carries, asking nothing itself', () => {
     const fromNvd = advisory({
       summary: 'Description of CVE-2026-0001.',
       identifiers: ['CVE-2026-0001'],

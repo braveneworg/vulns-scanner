@@ -655,21 +655,21 @@ describe('renderReport', () => {
         expect(coverageOf(asked({ status: 'not-known' }))).not.toContain('NVD API');
       });
 
-      it('says a re-check did not ask the NVD again', () => {
+      it('says a re-check asked the NVD again, and which answer each component’s date is from', () => {
         const rechecked = {
           ...asked({ status: 'found', advisories: [entry], lookedUpAt: LOOKED_UP_AT }),
           advisoriesRecheckedAt: '2027-03-02T09:30:00.000Z',
         };
 
         expect(coverageOf(rechecked)).toContain(
-          'Components were not looked up in the NVD again: what it listed for them is as of the scan.'
+          'Each component was looked up in the NVD again. The date given for it above is that of the answer used, which is the scan’s when the NVD could not be asked.'
         );
       });
 
       it('says nothing about the NVD in a re-check when no component was looked up there', () => {
         const rechecked = { ...asked({ status: 'not-known' }), advisoriesRecheckedAt: '2027-03-02T09:30:00.000Z' };
 
-        expect(coverageOf(rechecked)).not.toContain('not looked up in the NVD again');
+        expect(coverageOf(rechecked)).not.toContain('looked up in the NVD again');
       });
 
       // CONTEXT.md lists these as words to avoid for a Detected Component.

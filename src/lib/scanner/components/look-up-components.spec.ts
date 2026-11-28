@@ -81,6 +81,40 @@ describe('lookUpComponents', () => {
     expect(mostAtOnce).toBe(1);
   });
 
+  describe('about components already looked up, as a re-check asks', () => {
+    const EARLIER: NvdLookup = { status: 'found', advisories: [], lookedUpAt: '2026-11-14T12:00:00.000Z' };
+    const lookedUp = (nvd: DetectedComponent['nvd']): DetectedComponent => ({ ...component('jquery', '1.12.4'), nvd });
+
+    it('replaces the earlier answer with the new one', async () => {
+      const [looked] = await lookUpComponents([lookedUp(EARLIER)], () => Promise.resolve(FOUND));
+
+      expect(looked?.nvd).toEqual(FOUND);
+    });
+
+    it.each([
+      ['answers that it cannot be asked', () => Promise.resolve<NvdLookup>({ status: 'unavailable' })],
+      ['throws', () => Promise.reject(new Error('fetch failed'))],
+    ])('keeps the earlier answer, with its own date, when the lookup now %s', async (_case, lookUp) => {
+      const [looked] = await lookUpComponents([lookedUp(EARLIER)], lookUp);
+
+      expect(looked?.nvd).toEqual(EARLIER);
+    });
+
+    it('asks about a component that had no NVD name when it was scanned, once it has one', async () => {
+      const [looked] = await lookUpComponents([lookedUp({ status: 'not-known' })], () => Promise.resolve(FOUND));
+
+      expect(looked?.nvd).toEqual(FOUND);
+    });
+
+    it('drops an earlier answer once the scanner no longer has an NVD name for the component', async () => {
+      const [looked] = await lookUpComponents([{ ...lookedUp(EARLIER), name: 'sessvars' }], () =>
+        Promise.resolve(FOUND)
+      );
+
+      expect(looked?.nvd).toEqual({ status: 'not-known' });
+    });
+  });
+
   it('does not alter the components it was given', async () => {
     const given = [component('jquery', '1.12.4')];
     const before = structuredClone(given);

@@ -4,6 +4,7 @@ import 'server-only';
 
 import { revalidatePath } from 'next/cache';
 
+import { nvdApiKey } from '@/lib/nvd-api-key';
 import { loadAdvisorySet } from '@/lib/repositories/AdvisoryRepository';
 import { createReportRepository } from '@/lib/repositories/ReportRepository';
 import { openBrowserSession } from '@/lib/scanner/browser/browser-session';
@@ -37,16 +38,6 @@ const MESSAGES = {
     'The headless browser is not installed. Run "pnpm exec playwright-core install chromium-headless-shell" and try again.',
   failed: 'The scan could not be completed. Try again.',
 } as const;
-
-/**
- * An NVD API key is optional: it only raises the rate limit, and a scan must
- * work without one. When set it is a secret, so it lives in the environment.
- */
-const nvdApiKey = (): string | undefined => {
-  const key = process.env.NVD_API_KEY?.trim();
-
-  return key === undefined || key === '' ? undefined : key;
-};
 
 const scanAndSave = async (entry: EntryAddresses, { signal, reportProgress }: ScanHandle): Promise<StartedScan> => {
   // Read first: a scan that cannot match components should fail before a browser is started.
