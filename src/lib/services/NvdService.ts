@@ -9,8 +9,9 @@ import { type NvdCacheEntry, nvdCacheEntrySchema, nvdResponseSchema } from '@/li
 import { waitFor } from '@/lib/wait-for';
 
 /**
- * Looks up, in the NVD, the Advisories published for a product and version a
- * Target announced (ADR 0004). Only that product and version are sent; the
+ * Looks up, in the NVD, the Advisories published for a product and version:
+ * server software a Target announced (ADR 0004), or a component the scan read
+ * from the code it served. Only that product and version are sent; the
  * Target's address never is. Answers are kept in a local, git-ignored folder.
  */
 

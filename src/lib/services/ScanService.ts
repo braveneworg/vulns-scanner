@@ -2,6 +2,7 @@ import 'server-only';
 
 import { CHECK_CATALOGUE, runChecks } from '@/lib/scanner/checks/run-checks';
 import { componentFindings, detectComponents } from '@/lib/scanner/components/detect-components';
+import { lookUpComponents } from '@/lib/scanner/components/look-up-components';
 import { crawlableLinks } from '@/lib/scanner/crawl/page-links';
 import { isCrawlAllowed, parseRobotsRules, type RobotsRules } from '@/lib/scanner/crawl/robots-rules';
 import { detectBlock } from '@/lib/scanner/detect-block';
@@ -39,10 +40,14 @@ export interface RunScanOptions {
   /** Waits between requests so the scan does not hammer the Target. Injected so specs do not wait. */
   pause?: (milliseconds: number) => Promise<void>;
   pageBudget?: number;
-  /** Cancels the scan between pages; the scan then rejects with the signal's reason. */
+  /** Cancels the scan between pages and between NVD lookups; the scan then rejects with the signal's reason. */
   signal?: AbortSignal;
   onProgress?: (progress: ScanProgress) => void;
-  /** Asks which Advisories cover server software a Target announced. Without it, that software is not checked. */
+  /**
+   * Asks the NVD which Advisories cover a product and version: server software
+   * a Target announced, and each Detected Component. Without it, neither is
+   * looked up there.
+   */
   lookupNvdAdvisories?: NvdAdvisoryLookup;
 }
 
@@ -264,6 +269,15 @@ type Examination = Pick<
   | 'checksPerformed'
 >;
 
+/**
+ * Once the scan is cancelled, the lookups still to come are not made: each
+ * answers at once that the NVD could not be asked, and the scan then rejects.
+ */
+const unlessCancelled =
+  (lookUp: NvdAdvisoryLookup, signal: AbortSignal | undefined): NvdAdvisoryLookup =>
+  (cpeName) =>
+    signal?.aborted === true ? Promise.resolve(LOOKUP_UNAVAILABLE) : lookUp(cpeName);
+
 /** Crawls the Target from its entry page, then runs component detection and the Checks over what was observed. */
 const examineTarget = async (
   scan: ResolvedOptions,
@@ -276,8 +290,12 @@ const examineTarget = async (
   // Asked once, about the Target's front page, and recorded on the entry page. Not knowing is not a Weakness.
   const plainHttp = await scan.browser.checkPlainHttp(target).catch((): PlainHttpBehaviour => 'unknown');
   const crawl = await crawlFrom(startCrawlContext({ ...entryObservation, plainHttp }, robots, scan.entry), scan);
-  const components = detectComponents(crawl.observations, scan.libraries);
-  const server = await examineServerSoftware(crawl.observations, scan.lookupNvdAdvisories);
+  // One lookup for both, so every request to the NVD goes through the same rate limit.
+  const lookUp = unlessCancelled(scan.lookupNvdAdvisories, scan.signal);
+  const components = await lookUpComponents(detectComponents(crawl.observations, scan.libraries), lookUp);
+  const server = await examineServerSoftware(crawl.observations, lookUp);
+
+  scan.signal?.throwIfAborted();
 
   return {
     outcome: crawl.outcome,

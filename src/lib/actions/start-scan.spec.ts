@@ -141,6 +141,26 @@ describe('startScan', () => {
       expect(lookupInNvd).toHaveBeenCalledExactlyOnceWith('cpe:2.3:a:f5:nginx:1.18.0:*:*:*:*:*:*:*');
     });
 
+    it('asks the NVD about the components the scan detected, and saves its answer with them', async () => {
+      browserAnswering({
+        kind: 'loaded',
+        observation: buildObservation({ runtimeValues: [{ expression: 'window.jQuery.fn.jquery', value: '3.4.1' }] }),
+      });
+
+      await startScan({ enteredAddress: 'example.com' });
+
+      expect([lookupInNvd.mock.calls, save.mock.calls[0]?.[0].detectedComponents]).toEqual([
+        [['cpe:2.3:a:jquery:jquery:3.4.1:*:*:*:*:*:*:*']],
+        [
+          expect.objectContaining({
+            name: 'jquery',
+            version: '3.4.1',
+            nvd: expect.objectContaining({ status: 'found' }),
+          }),
+        ],
+      ]);
+    });
+
     it('uses no NVD key when none is set in the environment', async () => {
       vi.stubEnv('NVD_API_KEY', '');
 
