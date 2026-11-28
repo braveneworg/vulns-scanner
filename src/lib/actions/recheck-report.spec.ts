@@ -4,6 +4,7 @@ import { loadAdvisorySet } from '@/lib/repositories/AdvisoryRepository';
 import type { Advisory } from '@/lib/scanner/types/AdvisorySet';
 import type { NvdAdvisoryLookup } from '@/lib/scanner/types/NvdLookup';
 import type { ScanResult } from '@/lib/scanner/types/ScanResult';
+import { beginScan, endScan } from '@/lib/services/ActiveScanService';
 import { createNvdService } from '@/lib/services/NvdService';
 
 import { recheckReport } from './recheck-report';
@@ -185,6 +186,29 @@ describe('recheckReport', () => {
   it.each([{ reportId: '../secret' }, { reportId: 7 }, null])('refuses the malformed request %j', async (input) => {
     await expect(recheckReport(input)).resolves.toEqual({ success: false, error: 'That is not a saved Report.' });
     expect(readResult).not.toHaveBeenCalled();
+  });
+
+  describe('while a scan is running', () => {
+    beforeEach(() => {
+      beginScan('example.org');
+    });
+
+    afterEach(() => {
+      endScan();
+    });
+
+    it('refuses, so that the two do not ask the NVD at once', async () => {
+      await expect(recheckReport({ reportId: REPORT_ID })).resolves.toEqual({
+        success: false,
+        error: 'A scan is running. Re-check this Report when it has finished.',
+      });
+    });
+
+    it('asks the NVD nothing and leaves the Report as it was', async () => {
+      await recheckReport({ reportId: REPORT_ID });
+
+      expect([lookupInNvd.mock.calls.length, replace.mock.calls.length]).toEqual([0, 0]);
+    });
   });
 
   it('says so when the Report no longer exists', async () => {
