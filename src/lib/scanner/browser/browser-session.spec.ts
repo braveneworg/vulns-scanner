@@ -1,12 +1,24 @@
 import { chromium } from 'playwright-core';
 
+import { CHROME_IDENTITY } from '@/lib/scanner/test-utils/browser-identity-fixture';
+
+import type * as BrowserIdentity from './browser-identity';
+import { navigationHeaders, presentAsChrome, readChromeIdentity } from './browser-identity';
 import { openBrowserSession } from './browser-session';
 import { readUnseenSource } from './page-source';
 
 vi.mock('playwright-core', () => ({ chromium: { launch: vi.fn() } }));
 
+// Both need a real page to act on; browser-identity.spec.ts tests them against one.
+vi.mock('./browser-identity', async (importOriginal) => {
+  const actual = await importOriginal<typeof BrowserIdentity>();
+
+  return { ...actual, readChromeIdentity: vi.fn(), presentAsChrome: vi.fn() };
+});
+
 interface ContextOptions {
   ignoreHTTPSErrors: boolean;
+  userAgent: string;
 }
 
 const redirectResponse = {
@@ -176,10 +188,13 @@ const launchWith = (page: FakePage = buildPage()) => {
     return Promise.resolve(context);
   });
   const close = vi.fn().mockResolvedValue(undefined);
+  const browser = { newContext, close };
 
-  vi.mocked(chromium.launch).mockResolvedValue({ newContext, close } as never);
+  vi.mocked(chromium.launch).mockResolvedValue(browser as never);
+  vi.mocked(readChromeIdentity).mockResolvedValue(CHROME_IDENTITY);
+  vi.mocked(presentAsChrome).mockResolvedValue(undefined);
 
-  return { newContext, close, contexts, page, robotsGet };
+  return { browser, newContext, close, contexts, page, robotsGet };
 };
 
 describe('openBrowserSession', () => {
@@ -197,12 +212,38 @@ describe('openBrowserSession', () => {
     expect(chromium.launch).toHaveBeenCalledExactlyOnceWith({ headless: true });
   });
 
-  it('validates certificates, refuses downloads and blocks service workers', async () => {
+  it('asks the browser it launched what it calls itself, once', async () => {
+    const { browser } = launchWith();
+
+    await openBrowserSession();
+
+    expect(readChromeIdentity).toHaveBeenCalledExactlyOnceWith(browser);
+  });
+
+  it('fails rather than scan as a headless browser when that cannot be found out', async () => {
+    launchWith();
+    vi.mocked(readChromeIdentity).mockRejectedValueOnce(new Error('The browser still says it is headless'));
+
+    await expect(openBrowserSession()).rejects.toThrow('headless');
+  });
+
+  it('closes the browser it launched when it fails that way, since no session is handed back to close it', async () => {
+    const { close } = launchWith();
+
+    vi.mocked(readChromeIdentity).mockRejectedValueOnce(new Error('The browser still says it is headless'));
+
+    await openBrowserSession().catch(() => null);
+
+    expect(close).toHaveBeenCalledOnce();
+  });
+
+  it('opens its browsing context as Chrome, validating certificates, refusing downloads and blocking service workers', async () => {
     const { newContext } = launchWith();
 
     await openBrowserSession();
 
     expect(newContext).toHaveBeenCalledExactlyOnceWith({
+      userAgent: CHROME_IDENTITY.userAgent,
       ignoreHTTPSErrors: false,
       acceptDownloads: false,
       serviceWorkers: 'block',
@@ -219,6 +260,24 @@ describe('openBrowserSession', () => {
   });
 
   describe('loading a page that answers', () => {
+    it('presents the page as Chrome', async () => {
+      const { page } = launchWith();
+      const { loadPage } = await openBrowserSession();
+
+      await loadPage('https://example.com/');
+
+      expect(presentAsChrome).toHaveBeenCalledExactlyOnceWith(page, CHROME_IDENTITY);
+    });
+
+    it('does so before the page loads anything', async () => {
+      const { page } = launchWith();
+      const { loadPage } = await openBrowserSession();
+
+      await loadPage('https://example.com/');
+
+      expect(presentAsChrome).toHaveBeenCalledBefore(page.goto);
+    });
+
     it('records the address after redirects, the status and the headers', async () => {
       launchWith();
       const { loadPage } = await openBrowserSession();
@@ -891,7 +950,7 @@ describe('openBrowserSession', () => {
       headers: () => (location === undefined ? {} : { location }),
     });
 
-    it('asks for the front page over HTTP without following redirects', async () => {
+    it('asks for the front page over HTTP as Chrome would, without following redirects', async () => {
       const { robotsGet } = launchWith();
 
       robotsGet.mockResolvedValue(httpAnswer(301, 'https://example.com/'));
@@ -900,6 +959,7 @@ describe('openBrowserSession', () => {
       await checkPlainHttp('https://example.com');
 
       expect(robotsGet).toHaveBeenCalledExactlyOnceWith('http://example.com/', {
+        headers: navigationHeaders(CHROME_IDENTITY, 'http://example.com/'),
         failOnStatusCode: false,
         maxRedirects: 0,
         timeout: 15_000,
@@ -979,6 +1039,27 @@ describe('openBrowserSession', () => {
         kind: 'loaded',
         observation: { certificateProblem: 'The certificate has expired or is not yet valid.' },
       });
+    });
+
+    it('opens that second context as Chrome too', async () => {
+      const { contexts } = launchWith(buildDistrustedPage());
+      const { loadPage } = await openBrowserSession();
+
+      await loadPage('https://www.example.com/');
+
+      expect(contexts.map(({ options }) => options.userAgent)).toEqual([
+        CHROME_IDENTITY.userAgent,
+        CHROME_IDENTITY.userAgent,
+      ]);
+    });
+
+    it('presents the page it loads past the problem as Chrome too', async () => {
+      launchWith(buildDistrustedPage());
+      const { loadPage } = await openBrowserSession();
+
+      await loadPage('https://www.example.com/');
+
+      expect(presentAsChrome).toHaveBeenCalledTimes(2);
     });
 
     it('opens a second browsing context that accepts the certificate, and keeps the first', async () => {
@@ -1152,6 +1233,42 @@ describe('openBrowserSession', () => {
     });
   });
 
+  describe('a page it cannot present as Chrome', () => {
+    const failToPresent = (): void => {
+      vi.mocked(presentAsChrome).mockRejectedValueOnce(new Error('Protocol error: Target closed'));
+    };
+
+    it('fails the load, since the fault is the scan’s and not the Target’s', async () => {
+      launchWith();
+      failToPresent();
+      const { loadPage } = await openBrowserSession();
+
+      await expect(loadPage('https://example.com/')).rejects.toThrow('Target closed');
+    });
+
+    it('never loads it', async () => {
+      const { page } = launchWith();
+
+      failToPresent();
+      const { loadPage } = await openBrowserSession();
+
+      await loadPage('https://example.com/').catch(() => null);
+
+      expect(page.goto).not.toHaveBeenCalled();
+    });
+
+    it('still closes the tab', async () => {
+      const { page } = launchWith();
+
+      failToPresent();
+      const { loadPage } = await openBrowserSession();
+
+      await loadPage('https://example.com/').catch(() => null);
+
+      expect(page.close).toHaveBeenCalledOnce();
+    });
+  });
+
   describe('loading a page that does not answer', () => {
     const unansweredPage = (code: string): FakePage => {
       const page = buildPage();
@@ -1206,7 +1323,7 @@ describe('openBrowserSession', () => {
   describe('reading robots.txt', () => {
     const robotsAnswer = (status: number, text = '') => ({ status: () => status, text: () => Promise.resolve(text) });
 
-    it('requests /robots.txt from the Target without failing on an error status', async () => {
+    it('requests /robots.txt from the Target as Chrome would, without failing on an error status', async () => {
       const { robotsGet } = launchWith();
 
       robotsGet.mockResolvedValue(robotsAnswer(200));
@@ -1215,6 +1332,7 @@ describe('openBrowserSession', () => {
       await readRobotsFile('https://example.com');
 
       expect(robotsGet).toHaveBeenCalledExactlyOnceWith('https://example.com/robots.txt', {
+        headers: navigationHeaders(CHROME_IDENTITY, 'https://example.com/robots.txt'),
         failOnStatusCode: false,
         maxRedirects: 5,
         timeout: 15_000,
