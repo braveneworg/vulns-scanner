@@ -12,7 +12,7 @@ import { CODE_PATTERNS } from '@/lib/scanner/checks/code-patterns';
 import { SECRET_PATTERNS } from '@/lib/scanner/checks/secret-patterns';
 import { contentPatternsOf, runtimeExpressionsOf } from '@/lib/scanner/components/detect-components';
 import { renderReport } from '@/lib/scanner/report/render-report';
-import { beginScan, endScan, type ScanHandle } from '@/lib/services/ActiveScanService';
+import { beginScan, endScan, isRechecking, type ScanHandle } from '@/lib/services/ActiveScanService';
 import { createNvdService } from '@/lib/services/NvdService';
 import { runScan } from '@/lib/services/ScanService';
 import { type EntryAddresses, parseEnteredAddress, startScanInputSchema } from '@/lib/validation/entered-address';
@@ -33,6 +33,7 @@ const failed = (error: string): StartScanResult => ({ success: false, reason: 'f
 const MESSAGES = {
   invalid: 'Enter a web address, for example example.com.',
   busy: 'A scan is already running. Wait for it to finish.',
+  rechecking: 'A Report is being re-checked. Start the scan when it has finished.',
   cancelled: 'The scan was cancelled.',
   browserMissing:
     'The headless browser is not installed. Run "pnpm exec playwright-core install chromium-headless-shell" and try again.',
@@ -99,6 +100,11 @@ export const startScan = async (input: unknown): Promise<StartScanResult> => {
 
   if (!entry.success) {
     return failed(entry.error);
+  }
+
+  // A re-check asks the NVD too, and the two at once would ask faster than it allows.
+  if (isRechecking()) {
+    return failed(MESSAGES.rechecking);
   }
 
   const handle = beginScan(entry.data.enteredAddress);
