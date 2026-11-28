@@ -1,3 +1,4 @@
+import type { ComponentNvdLookup, DetectedComponent } from '@/lib/scanner/types/DetectedComponent';
 import type { ComponentFinding, WeaknessFinding } from '@/lib/scanner/types/Finding';
 import type { ScanResult } from '@/lib/scanner/types/ScanResult';
 
@@ -214,6 +215,30 @@ describe('renderReport', () => {
       const hostile = { ...component, component: '<b>x</b>', version: '<i>1</i>' };
 
       expect(renderReport(buildResult({ findings: [hostile] }))).not.toMatch(/<b>|<i>/);
+    });
+
+    describe('with an Advisory that does not say which version fixed it', () => {
+      const fromNvd = {
+        summary: 'Description of CVE-2026-0001.',
+        severity: 'Critical' as const,
+        identifiers: ['CVE-2026-0001'],
+        references: ['https://nvd.nist.gov/vuln/detail/CVE-2026-0001'],
+        range: null,
+      };
+      const UNKNOWN_FIX =
+        'What to do: Update jquery to a version that no listed Advisory covers. Where an Advisory does not say which version fixed it, read it before choosing one.';
+
+      it('names no version to update to, because that version may still be affected', () => {
+        const mixed = { ...component, advisories: [fromNvd, ...component.advisories] };
+
+        expect(textOf(buildResult({ findings: [mixed] }))).toContain(UNKNOWN_FIX);
+      });
+
+      it('still says what to do when no Advisory says which version fixed it', () => {
+        const nvdOnly = { ...component, advisories: [fromNvd] };
+
+        expect(textOf(buildResult({ findings: [nvdOnly] }))).toContain(UNKNOWN_FIX);
+      });
     });
   });
 
@@ -550,6 +575,122 @@ describe('renderReport', () => {
       });
 
       expect(textOf(result)).toEqual(expect.stringMatching(/Detected Components.*jquery 3\.7\.1.*vue 3\.4\.0/));
+    });
+
+    describe('what the NVD listed for Detected Components', () => {
+      const LOOKED_UP_AT = '2026-11-28T12:00:00.000Z';
+      const entry = {
+        summary: 'Description of CVE-2020-11023.',
+        severity: 'Medium' as const,
+        identifiers: ['CVE-2020-11023'],
+        references: ['https://nvd.nist.gov/vuln/detail/CVE-2020-11023'],
+        range: null,
+      };
+      const asked = (nvd: DetectedComponent['nvd']): ScanResult =>
+        buildResult({ detectedComponents: [{ name: 'jquery', version: '1.12.4', sightings: [], nvd }] });
+
+      it.each<[string, ComponentNvdLookup, string]>([
+        [
+          'found Advisories',
+          { status: 'found', advisories: [entry], lookedUpAt: LOOKED_UP_AT },
+          'jquery 1.12.4: Advisories found in the NVD on 2026-11-28.',
+        ],
+        [
+          'found none',
+          { status: 'found', advisories: [], lookedUpAt: LOOKED_UP_AT },
+          'jquery 1.12.4: the NVD listed no Advisories for this version on 2026-11-28.',
+        ],
+        [
+          'could not be asked',
+          { status: 'unavailable' },
+          'jquery 1.12.4: the NVD could not be reached, so this version was not checked there.',
+        ],
+        [
+          'was not asked',
+          { status: 'not-known' },
+          'jquery 1.12.4: not checked in the NVD, because the scanner has no NVD name for it.',
+        ],
+      ])('says what happened when the NVD %s', (_case, nvd, sentence) => {
+        expect(coverageOf(asked(nvd))).toContain(sentence);
+      });
+
+      it('says the NVD was a source as well as the Retire.js data', () => {
+        expect(coverageOf(asked({ status: 'found', advisories: [], lookedUpAt: LOOKED_UP_AT }))).toContain(
+          'Advisories came from the Retire.js repository, current as of 2026-11-11, and from the NVD on the date given for each component.'
+        );
+      });
+
+      it('names only the Retire.js data when the NVD was not asked about any component', () => {
+        expect(coverageOf(asked({ status: 'not-known' }))).toContain(
+          'Advisories came from the Retire.js repository, current as of 2026-11-11.'
+        );
+      });
+
+      it('carries the notice NVD asks for, and what an NVD lookup cannot return', () => {
+        expect(coverageOf(asked({ status: 'unavailable' }))).toEqual(
+          expect.stringMatching(
+            /An Advisory the NVD has not yet analysed cannot be found this way\..*This product uses data from the NVD API but is not endorsed or certified by the NVD\./
+          )
+        );
+      });
+
+      it('carries the notice once when server software was looked up there too', () => {
+        const both = {
+          ...asked({ status: 'unavailable' }),
+          serverSoftware: [
+            {
+              product: 'nginx',
+              version: '1.18.0',
+              distribution: null,
+              lookup: 'none' as const,
+              lookedUpAt: LOOKED_UP_AT,
+            },
+          ],
+        };
+
+        expect(coverageOf(both).split('This product uses data from the NVD API')).toHaveLength(2);
+      });
+
+      it('leaves the NVD notice out when no component was looked up there', () => {
+        expect(coverageOf(asked({ status: 'not-known' }))).not.toContain('NVD API');
+      });
+
+      it('says a re-check did not ask the NVD again', () => {
+        const rechecked = {
+          ...asked({ status: 'found', advisories: [entry], lookedUpAt: LOOKED_UP_AT }),
+          advisoriesRecheckedAt: '2027-03-02T09:30:00.000Z',
+        };
+
+        expect(coverageOf(rechecked)).toContain(
+          'Components were not looked up in the NVD again: what it listed for them is as of the scan.'
+        );
+      });
+
+      it('says nothing about the NVD in a re-check when no component was looked up there', () => {
+        const rechecked = { ...asked({ status: 'not-known' }), advisoriesRecheckedAt: '2027-03-02T09:30:00.000Z' };
+
+        expect(coverageOf(rechecked)).not.toContain('not looked up in the NVD again');
+      });
+
+      // CONTEXT.md lists these as words to avoid for a Detected Component.
+      it('keeps to the glossary’s words', () => {
+        const text = coverageOf({
+          ...asked({ status: 'found', advisories: [entry], lookedUpAt: LOOKED_UP_AT }),
+          detectedComponents: [
+            { name: 'jquery', version: '1.12.4', sightings: [], nvd: { status: 'unavailable' } },
+            { name: 'vue', version: '2.6.10', sightings: [], nvd: { status: 'not-known' } },
+            {
+              name: 'lodash',
+              version: '4.17.15',
+              sightings: [],
+              nvd: { status: 'found', advisories: [], lookedUpAt: LOOKED_UP_AT },
+            },
+          ],
+          advisoriesRecheckedAt: '2027-03-02T09:30:00.000Z',
+        });
+
+        expect(text).not.toMatch(/\blibrar(?:y|ies)\b|\bpackages?\b/);
+      });
     });
 
     it('says when no component was identified, and what it could not have identified', () => {

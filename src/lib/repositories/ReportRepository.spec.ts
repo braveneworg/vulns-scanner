@@ -133,6 +133,50 @@ describe('ReportRepository', () => {
       await expect(repository.readResult(id)).resolves.toMatchObject({ pagesNotLoaded: 0 });
     });
 
+    it('reads back what the NVD listed for each Detected Component, so a re-check can use it', async () => {
+      const result = buildResult({
+        detectedComponents: [
+          {
+            name: 'jquery',
+            version: '1.12.4',
+            sightings: [],
+            nvd: {
+              status: 'found',
+              lookedUpAt: '2026-11-28T12:00:00.000Z',
+              advisories: [
+                {
+                  summary: 'Description of CVE-2020-11023.',
+                  severity: 'Medium',
+                  identifiers: ['CVE-2020-11023'],
+                  references: ['https://nvd.nist.gov/vuln/detail/CVE-2020-11023'],
+                  range: null,
+                  knownExploitedSince: '2025-01-23',
+                },
+              ],
+            },
+          },
+          { name: 'vue', version: '2.6.10', sightings: [], nvd: { status: 'unavailable' } },
+          { name: 'sessvars', version: '1.0', sightings: [], nvd: { status: 'not-known' } },
+        ],
+      });
+      const id = await repository.save(result, '<!doctype html>');
+
+      await expect(repository.readResult(id)).resolves.toEqual(result);
+    });
+
+    it('returns null when what the NVD listed for a component is not in the shape the scanner saves', async () => {
+      const id = await repository.save(buildResult(), '<!doctype html>');
+      const damaged = buildResult({ detectedComponents: [{ name: 'jquery', version: '3.7.1', sightings: [] }] });
+      const withBadLookup = {
+        ...damaged,
+        detectedComponents: [{ ...damaged.detectedComponents[0], nvd: { status: 'found' } }],
+      };
+
+      await writeFile(path.join(directory, 'reports', `${id}.json`), JSON.stringify(withBadLookup));
+
+      await expect(repository.readResult(id)).resolves.toBeNull();
+    });
+
     it('returns null when the saved file is no longer a valid result', async () => {
       const id = await repository.save(buildResult(), '<!doctype html>');
 

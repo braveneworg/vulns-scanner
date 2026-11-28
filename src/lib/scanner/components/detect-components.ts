@@ -4,6 +4,7 @@ import type { DetectedComponent } from '@/lib/scanner/types/DetectedComponent';
 import type { ComponentFinding } from '@/lib/scanner/types/Finding';
 import type { Observation } from '@/lib/scanner/types/Observation';
 
+import { mergeAdvisories } from './merge-advisories';
 import { isVersionInRange } from './version-compare';
 
 /**
@@ -137,18 +138,20 @@ export const detectComponents = (observations: Observation[], libraries: Library
 
 /**
  * One Finding per Detected Component that has matching Advisories — never one
- * per Advisory (ADR 0004). These are Confirmed: the version was read from what
- * the Target served, not from a banner it reported about itself.
+ * per Advisory (ADR 0004). The Advisories are those the Retire.js data says
+ * cover its version, together with those the NVD listed when the scan asked.
+ * These are Confirmed: the version was read from what the Target served, not
+ * from a banner it reported about itself.
  */
 export const componentFindings = (components: DetectedComponent[], libraries: Library[]): ComponentFinding[] =>
-  components.flatMap(({ name, version, sightings }): ComponentFinding[] => {
-    const advisories = mostSeriousFirst(
-      libraries
-        .filter((library) => library.name === name)
-        .flatMap((library) => library.advisories)
-        .filter(({ range }) => range !== null && isVersionInRange(version, range))
-    );
-    const [mostSerious] = advisories;
+  components.flatMap(({ name, version, sightings, nvd }): ComponentFinding[] => {
+    const fromRetire = libraries
+      .filter((library) => library.name === name)
+      .flatMap((library) => library.advisories)
+      .filter(({ range }) => range !== null && isVersionInRange(version, range));
+    // Known exploited first, so the most serious is not always the first listed.
+    const advisories = mergeAdvisories(fromRetire, nvd?.status === 'found' ? nvd.advisories : []);
+    const [mostSerious] = mostSeriousFirst(advisories);
 
     return mostSerious === undefined
       ? []

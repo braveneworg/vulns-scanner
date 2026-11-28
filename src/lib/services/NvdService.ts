@@ -3,8 +3,7 @@ import 'server-only';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import * as path from 'node:path';
 
-import { compareSeverity } from '@/lib/scanner/most-serious-first';
-import type { Advisory } from '@/lib/scanner/types/AdvisorySet';
+import { compareExploitedThenSeverity } from '@/lib/scanner/most-serious-first';
 import { LOOKUP_UNAVAILABLE, type NvdAdvisoryLookup, type NvdLookup } from '@/lib/scanner/types/NvdLookup';
 import { type NvdCacheEntry, nvdCacheEntrySchema, nvdResponseSchema } from '@/lib/validation/nvd-response';
 import { waitFor } from '@/lib/wait-for';
@@ -37,11 +36,6 @@ export interface NvdServiceOptions {
 export interface NvdService {
   lookup: NvdAdvisoryLookup;
 }
-
-/** Advisories known to be exploited in the wild come first; the rest follow by Severity. */
-const exploitedThenSerious = (first: Advisory, second: Advisory): number =>
-  Number(second.knownExploitedSince !== undefined) - Number(first.knownExploitedSince !== undefined) ||
-  compareSeverity(first, second);
 
 const cacheFileFor = (cacheDirectory: string, cpeName: string): string =>
   path.join(cacheDirectory, `${cpeName.replaceAll(':', '_').replaceAll('*', '-')}.json`);
@@ -89,7 +83,11 @@ export const createNvdService = ({
 
       const { vulnerabilities } = nvdResponseSchema.parse(await response.json());
 
-      return { cpeName, lookedUpAt: now().toISOString(), advisories: vulnerabilities.toSorted(exploitedThenSerious) };
+      return {
+        cpeName,
+        lookedUpAt: now().toISOString(),
+        advisories: vulnerabilities.toSorted(compareExploitedThenSeverity),
+      };
     } catch {
       // NVD is sometimes unavailable. That must end as a line in the Coverage Statement, not a failed scan.
       return null;
