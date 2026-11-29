@@ -14,6 +14,10 @@ Read with [`src/AGENTS.md`](../AGENTS.md).
   anywhere, at any time: never put a pause, a queue or a "one at a time" rule
   around it, and never catch for it. Callers once did all three, and the pace
   still leaked between a scan and the re-check after it.
+  A Report is written only through `ReportService`, which is handed a result
+  and renders the document itself, so the two saved files cannot disagree.
+  Never call `ReportRepository`'s `save` or `replace` from anywhere else.
+  Reading and listing Reports goes to the repository directly.
 - `validation/` — Zod schemas for all external input.
 - `repositories/` — everything that reads or writes stored data (here: files
   under `reports/` and `data/advisories/`). Nothing else touches the file

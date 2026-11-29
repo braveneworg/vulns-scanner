@@ -6,14 +6,13 @@ import { revalidatePath } from 'next/cache';
 
 import { nvdApiKey } from '@/lib/nvd-api-key';
 import { loadAdvisorySet } from '@/lib/repositories/AdvisoryRepository';
-import { createReportRepository } from '@/lib/repositories/ReportRepository';
 import { openBrowserSession } from '@/lib/scanner/browser/browser-session';
 import { CODE_PATTERNS } from '@/lib/scanner/checks/code-patterns';
 import { SECRET_PATTERNS } from '@/lib/scanner/checks/secret-patterns';
 import { contentPatternsOf, runtimeExpressionsOf } from '@/lib/scanner/components/detected-components';
-import { renderReport } from '@/lib/scanner/report/render-report';
 import { beginScan, endScan, type ScanHandle } from '@/lib/services/ActiveScanService';
 import { createNvdService } from '@/lib/services/NvdService';
+import { createReportService } from '@/lib/services/ReportService';
 import { runScan } from '@/lib/services/ScanService';
 import { type EntryAddresses, parseEnteredAddress, startScanInputSchema } from '@/lib/validation/entered-address';
 
@@ -63,7 +62,7 @@ const scanAndSave = async (entry: EntryAddresses, { signal, reportProgress }: Sc
       signal,
       onProgress: reportProgress,
     });
-    const reportId = await createReportRepository().save(result, renderReport(result));
+    const reportId = await createReportService().save(result);
 
     return { reportId };
   } finally {
