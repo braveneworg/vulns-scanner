@@ -3,7 +3,7 @@ import 'server-only';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import * as path from 'node:path';
 
-import { type NvdCacheEntry, nvdCacheEntrySchema } from '@/lib/validation/nvd-response';
+import { type NvdAnswer, nvdAnswerSchema } from '@/lib/validation/nvd-response';
 
 /**
  * The answers the NVD gave, kept so that a repeated lookup need not ask again
@@ -15,9 +15,9 @@ export const NVD_ANSWERS_DIRECTORY = path.join(process.cwd(), 'data', 'advisorie
 
 export interface NvdAnswerRepository {
   /** The answer saved for a product and version, or null when none is saved or it can no longer be read. */
-  read: (cpeName: string) => Promise<NvdCacheEntry | null>;
+  read: (cpeName: string) => Promise<NvdAnswer | null>;
   /** Keeps an answer, in place of any earlier one for the same product and version. */
-  save: (answer: NvdCacheEntry) => Promise<void>;
+  save: (answer: NvdAnswer) => Promise<void>;
 }
 
 /** A CPE name holds colons and asterisks, which not every file system accepts in a file name. */
@@ -27,7 +27,7 @@ const fileFor = (directory: string, cpeName: string): string =>
 export const createNvdAnswerRepository = (directory: string = NVD_ANSWERS_DIRECTORY): NvdAnswerRepository => ({
   read: async (cpeName) => {
     try {
-      return nvdCacheEntrySchema.parse(JSON.parse(await readFile(fileFor(directory, cpeName), 'utf8')));
+      return nvdAnswerSchema.parse(JSON.parse(await readFile(fileFor(directory, cpeName), 'utf8')));
     } catch {
       // Missing, damaged or written by an older version: the same as having no answer.
       return null;

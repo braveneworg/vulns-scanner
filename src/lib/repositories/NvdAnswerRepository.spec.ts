@@ -2,14 +2,14 @@ import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 
-import type { NvdCacheEntry } from '@/lib/validation/nvd-response';
+import type { NvdAnswer } from '@/lib/validation/nvd-response';
 
 import { createNvdAnswerRepository, NVD_ANSWERS_DIRECTORY } from './NvdAnswerRepository';
 
 const CPE = 'cpe:2.3:a:f5:nginx:1.18.0:*:*:*:*:*:*:*';
 const FILE_NAME = 'cpe_2.3_a_f5_nginx_1.18.0_-_-_-_-_-_-_-.json';
 
-const ANSWER: NvdCacheEntry = {
+const ANSWER: NvdAnswer = {
   cpeName: CPE,
   lookedUpAt: '2026-11-14T12:00:00.000Z',
   advisories: [

@@ -84,6 +84,4 @@ describe('ActiveScanService', () => {
       expect(beginScan('example.org')).toBeNull();
     });
   });
-
-  // A re-check asks the NVD as a scan does, and the two together would ask faster than it allows.
 });

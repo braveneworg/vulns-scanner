@@ -2,8 +2,13 @@ import 'server-only';
 
 import { createNvdAnswerRepository, type NvdAnswerRepository } from '@/lib/repositories/NvdAnswerRepository';
 import { compareExploitedThenSeverity } from '@/lib/scanner/most-serious-first';
-import { LOOKUP_UNAVAILABLE, type NvdAdvisoryLookup, type NvdLookup } from '@/lib/scanner/types/NvdLookup';
-import { type NvdCacheEntry, nvdResponseSchema } from '@/lib/validation/nvd-response';
+import {
+  LOOKUP_UNAVAILABLE,
+  type NvdAdvisoryLookup,
+  type NvdLookup,
+  type NvdLookupOptions,
+} from '@/lib/scanner/types/NvdLookup';
+import { type NvdAnswer, nvdResponseSchema } from '@/lib/validation/nvd-response';
 import { waitFor } from '@/lib/wait-for';
 
 /**
@@ -23,7 +28,8 @@ const NVD_CVE_API = 'https://services.nvd.nist.gov/rest/json/cves/2.0';
 /** NVD's own recommendation, which also keeps well inside 5 requests per 30 seconds without a key. */
 const PAUSE_BETWEEN_REQUESTS_MS = 6000;
 const REQUEST_TIMEOUT_MS = 30_000;
-const CACHE_LIFETIME_MS = 7 * 24 * 60 * 60 * 1000;
+/** How long a kept answer is given again without asking. */
+const ANSWER_LIFETIME_MS = 7 * 24 * 60 * 60 * 1000;
 /** An application CPE with a plain version and nothing else specified. Nothing else is ever sent. */
 const PLAIN_APPLICATION_CPE = /^cpe:2\.3:a:[a-z0-9_.-]+:[a-z0-9_.-]+:[a-z0-9.]+(?::\*){7}$/;
 
@@ -44,22 +50,22 @@ export interface NvdService {
 /**
  * The pace is the NVD's, not any one caller's: every scan and every re-check
  * makes a service of its own, and all of them share the limit. So when the
- * last request went out, and who is waiting to send the next, are kept once
+ * last request ended, and who is waiting to send the next, are kept once
  * for the whole process. They are on `globalThis` because the Server Actions
  * that start a scan and a re-check may be bundled apart, and a module-level
  * variable would give each bundle its own pace.
  */
 interface NvdPace {
-  /** When the last request was sent, in milliseconds, or null when none has been. */
-  lastSentAt: number | null;
-  /** Settles when everyone already waiting to send has had their turn. */
+  /** When the last request was answered or given up on, in milliseconds, or null when none has been sent. */
+  lastEndedAt: number | null;
+  /** Settles when everyone already in line has had their turn, the request they sent included. */
   line: Promise<void>;
 }
 
 const store = globalThis as typeof globalThis & { vulnsScannerNvdPace?: NvdPace };
 
 const sharedPace = (): NvdPace => {
-  store.vulnsScannerNvdPace ??= { lastSentAt: null, line: Promise.resolve() };
+  store.vulnsScannerNvdPace ??= { lastEndedAt: null, line: Promise.resolve() };
 
   return store.vulnsScannerNvdPace;
 };
@@ -67,7 +73,7 @@ const sharedPace = (): NvdPace => {
 /** The signal of a caller who gave none: it is never cancelled. */
 const NEVER_CANCELLED = new AbortController().signal;
 
-const toLookup = ({ advisories, lookedUpAt }: NvdCacheEntry): NvdLookup => ({
+const toLookup = ({ advisories, lookedUpAt }: NvdAnswer): NvdLookup => ({
   status: 'found',
   advisories,
   lookedUpAt,
@@ -77,13 +83,20 @@ const toLookup = ({ advisories, lookedUpAt }: NvdCacheEntry): NvdLookup => ({
 type Clock = Required<Pick<NvdServiceOptions, 'pause' | 'now'>>;
 
 /**
- * Waits until a request may be sent: behind whoever was already waiting,
- * then for what is left of the pause since the last request. Answers true
- * when the request may go, and it counts as sent from that moment whatever
- * becomes of it. Answers false when the caller cancelled first: they leave
- * the line at once, and those behind them wait no longer for it.
+ * Sends one request when its turn comes: behind whoever was already in line,
+ * and then after what is left of the pause since the last request ended. Only
+ * one request is ever out at a time, and the pause is counted from its end,
+ * which leaves the room under the NVD's limit that its answers take.
+ *
+ * Answers null, having sent nothing, when the caller cancelled first: they
+ * leave the line at once and those behind them wait no longer for it. A
+ * request that was sent counts toward the pace whatever became of it.
  */
-const waitForTurn = async (signal: AbortSignal, { pause, now }: Clock): Promise<boolean> => {
+const sendInTurn = async <Answer>(
+  signal: AbortSignal,
+  { pause, now }: Clock,
+  send: () => Promise<Answer>
+): Promise<Answer | null> => {
   const pace = sharedPace();
   const ahead = pace.line;
   const turn = Promise.withResolvers<void>();
@@ -98,19 +111,25 @@ const waitForTurn = async (signal: AbortSignal, { pause, now }: Clock): Promise<
   try {
     await Promise.race([ahead, cancelled.promise]);
 
-    const remaining = pace.lastSentAt === null ? 0 : pace.lastSentAt + PAUSE_BETWEEN_REQUESTS_MS - now().getTime();
+    // Never more than the pause itself: a clock that was set back must not keep a caller waiting for hours.
+    const remaining =
+      pace.lastEndedAt === null
+        ? 0
+        : Math.min(PAUSE_BETWEEN_REQUESTS_MS, pace.lastEndedAt + PAUSE_BETWEEN_REQUESTS_MS - now().getTime());
 
     if (remaining > 0 && !signal.aborted) {
       await Promise.race([pause(remaining), cancelled.promise]);
     }
 
     if (signal.aborted) {
-      return false;
+      return null;
     }
 
-    pace.lastSentAt = now().getTime();
-
-    return true;
+    try {
+      return await send();
+    } finally {
+      pace.lastEndedAt = now().getTime();
+    }
   } finally {
     signal.removeEventListener('abort', leave);
     turn.resolve();
@@ -120,45 +139,50 @@ const waitForTurn = async (signal: AbortSignal, { pause, now }: Clock): Promise<
 export const createNvdService = ({
   answers = createNvdAnswerRepository(),
   apiKey,
-  fetch: request = fetch,
+  fetch: fetchFromNvd = fetch,
   pause = waitFor,
   now = () => new Date(),
 }: NvdServiceOptions = {}): NvdService => {
+  const request = async (cpeName: string, signal: AbortSignal): Promise<NvdAnswer | null> => {
+    const response = await fetchFromNvd(`${NVD_CVE_API}?cpeName=${encodeURIComponent(cpeName)}&isVulnerable`, {
+      headers: apiKey === undefined ? {} : { apiKey },
+      signal: AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]),
+    });
+
+    if (!response.ok) {
+      return null;
+    }
+
+    const { vulnerabilities } = nvdResponseSchema.parse(await response.json());
+
+    return {
+      cpeName,
+      lookedUpAt: now().toISOString(),
+      advisories: vulnerabilities.toSorted(compareExploitedThenSeverity),
+    };
+  };
+
   /** What the NVD says now, or null when it was not asked or did not answer. */
-  const askNvd = async (cpeName: string, signal: AbortSignal): Promise<NvdCacheEntry | null> => {
-    if (signal.aborted || !(await waitForTurn(signal, { pause, now }))) {
+  const askNvd = async (cpeName: string, signal: AbortSignal): Promise<NvdAnswer | null> => {
+    if (signal.aborted) {
       return null;
     }
 
     try {
-      const response = await request(`${NVD_CVE_API}?cpeName=${encodeURIComponent(cpeName)}&isVulnerable`, {
-        headers: apiKey === undefined ? {} : { apiKey },
-        signal: AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]),
-      });
-
-      if (!response.ok) {
-        return null;
-      }
-
-      const { vulnerabilities } = nvdResponseSchema.parse(await response.json());
-
-      return {
-        cpeName,
-        lookedUpAt: now().toISOString(),
-        advisories: vulnerabilities.toSorted(compareExploitedThenSeverity),
-      };
+      return await sendInTurn(signal, { pause, now }, () => request(cpeName, signal));
     } catch {
       // NVD is sometimes unavailable. That must end as a line in the Coverage Statement, not a failed scan.
       return null;
     }
   };
 
-  const lookUp = async (cpeName: string, afresh: boolean, signal: AbortSignal): Promise<NvdLookup> => {
-    const cached = await answers.read(cpeName);
-    const isFresh = cached !== null && now().getTime() - new Date(cached.lookedUpAt).getTime() < CACHE_LIFETIME_MS;
+  /** The kept answer when it is recent enough and the caller did not ask afresh; otherwise what the NVD says now. */
+  const answerFor = async (cpeName: string, { afresh, signal }: Required<NvdLookupOptions>): Promise<NvdLookup> => {
+    const kept = await answers.read(cpeName);
+    const isRecent = kept !== null && now().getTime() - new Date(kept.lookedUpAt).getTime() < ANSWER_LIFETIME_MS;
 
-    if (cached !== null && isFresh && !afresh) {
-      return toLookup(cached);
+    if (kept !== null && isRecent && !afresh) {
+      return toLookup(kept);
     }
 
     const asked = await askNvd(cpeName, signal);
@@ -171,7 +195,7 @@ export const createNvdService = ({
     }
 
     // An old answer, shown with its own date, is better than none.
-    return cached === null ? LOOKUP_UNAVAILABLE : toLookup(cached);
+    return kept === null ? LOOKUP_UNAVAILABLE : toLookup(kept);
   };
 
   return {
@@ -181,7 +205,7 @@ export const createNvdService = ({
       }
 
       // Whatever goes wrong in here is a gap in coverage for the caller to report, never a failure of theirs.
-      return lookUp(cpeName, afresh, signal).catch(() => LOOKUP_UNAVAILABLE);
+      return answerFor(cpeName, { afresh, signal }).catch(() => LOOKUP_UNAVAILABLE);
     },
   };
 };

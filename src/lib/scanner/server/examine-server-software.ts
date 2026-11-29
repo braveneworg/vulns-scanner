@@ -74,9 +74,9 @@ const examineOne = async (software: ServerSoftware, lookUp: NvdAdvisoryLookup): 
 };
 
 /**
- * Reads the server software a Target announced and asks, one product at a
- * time, which Advisories cover each. A lookup never rejects: one that could
- * not be made is recorded as unavailable.
+ * Reads the server software a Target announced and asks which Advisories
+ * cover each product. A lookup never rejects: one that could not be made is
+ * recorded as unavailable.
  */
 export const examineServerSoftware = async (
   observations: Observation[],

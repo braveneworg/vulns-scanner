@@ -1,8 +1,5 @@
-import { mkdtemp, readdir, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import * as path from 'node:path';
-
-import { createNvdAnswerRepository } from '@/lib/repositories/NvdAnswerRepository';
+import type { NvdAnswerRepository } from '@/lib/repositories/NvdAnswerRepository';
+import type { NvdAnswer } from '@/lib/validation/nvd-response';
 
 import { createNvdService, type NvdServiceOptions } from './NvdService';
 
@@ -27,31 +24,40 @@ const cve = (id: string, overrides: Record<string, unknown> = {}) => ({
 const answer = (vulnerabilities: unknown[], status = 200): Response =>
   Response.json({ totalResults: vulnerabilities.length, vulnerabilities }, { status });
 
+/** Keeps answers in memory, as the repository keeps them in files. What the files are is the repository's own spec. */
+const keepInMemory = (): NvdAnswerRepository & { kept: Map<string, NvdAnswer> } => {
+  const kept = new Map<string, NvdAnswer>();
+
+  return {
+    kept,
+    read: (cpeName) => Promise.resolve(kept.get(cpeName) ?? null),
+    save: (saved) => {
+      kept.set(saved.cpeName, saved);
+
+      return Promise.resolve();
+    },
+  };
+};
+
 describe('NvdService', () => {
-  let cacheDirectory: string;
+  let answers: ReturnType<typeof keepInMemory>;
   let fetchMock: ReturnType<typeof vi.fn<typeof fetch>>;
   let pause: ReturnType<typeof vi.fn<(milliseconds: number) => Promise<void>>>;
 
   const service = (overrides: Partial<NvdServiceOptions> = {}) =>
-    createNvdService({
-      answers: createNvdAnswerRepository(cacheDirectory),
-      fetch: fetchMock,
-      pause,
-      now: () => NOW,
-      ...overrides,
-    });
+    createNvdService({ answers, fetch: fetchMock, pause, now: () => NOW, ...overrides });
 
-  beforeEach(async () => {
-    cacheDirectory = await mkdtemp(path.join(tmpdir(), 'nvd-'));
+  beforeEach(() => {
+    answers = keepInMemory();
     fetchMock = vi.fn<typeof fetch>();
     pause = vi.fn(() => Promise.resolve());
   });
 
-  afterEach(async () => {
-    await rm(cacheDirectory, { recursive: true, force: true });
+  afterEach(() => {
     // The pace is kept for the whole process, so each spec must hand the next one a process that has asked nothing.
     Reflect.deleteProperty(globalThis, 'vulnsScannerNvdPace');
     vi.useRealTimers();
+    vi.restoreAllMocks();
   });
 
   describe('asking NVD', () => {
@@ -105,7 +111,7 @@ describe('NvdService', () => {
       });
 
       fetchMock.mockImplementation(() => Promise.resolve(answer([])));
-      const nvd = createNvdService({ answers: createNvdAnswerRepository(cacheDirectory), fetch: fetchMock });
+      const nvd = createNvdService({ answers, fetch: fetchMock });
 
       await nvd.lookup(CPE);
       const result = await nvd.lookup(OTHER_CPE);
@@ -181,6 +187,52 @@ describe('NvdService', () => {
       expect(pause.mock.calls).toEqual([[6000], [6000]]);
     });
 
+    // Six seconds from one request being sent to the next would be five in thirty seconds exactly, with
+    // nothing to spare. The pause is counted from the answer, as it always was.
+    it('does not send a request while another is still unanswered', async () => {
+      const first = Promise.withResolvers<Response>();
+
+      fetchMock.mockReturnValueOnce(first.promise).mockImplementation(() => Promise.resolve(answer([])));
+      const lookups = Promise.all([service().lookup(CPE), service().lookup(OTHER_CPE)]);
+
+      await vi.waitFor(() => {
+        expect(fetchMock).toHaveBeenCalledOnce();
+      });
+      const waitsBeforeTheAnswer = pause.mock.calls.length;
+
+      first.resolve(answer([]));
+      await lookups;
+
+      expect([waitsBeforeTheAnswer, pause.mock.calls, fetchMock.mock.calls.length]).toEqual([0, [[6000]], 2]);
+    });
+
+    it('counts the six seconds from when the last request was answered, not from when it was sent', async () => {
+      let time = NOW;
+      const clock = { now: (): Date => time };
+
+      fetchMock.mockImplementation(() => {
+        // The answer takes four seconds to come.
+        time = new Date(time.getTime() + 4000);
+
+        return Promise.resolve(answer([]));
+      });
+      await service(clock).lookup(CPE);
+      time = new Date(time.getTime() + 1000);
+
+      await service(clock).lookup(OTHER_CPE);
+
+      expect(pause.mock.calls).toEqual([[5000]]);
+    });
+
+    it('never waits longer than six seconds, even when the clock has been set back', async () => {
+      fetchMock.mockImplementation(() => Promise.resolve(answer([])));
+
+      await service().lookup(CPE);
+      await service({ now: at(-3600) }).lookup(OTHER_CPE);
+
+      expect(pause.mock.calls).toEqual([[6000]]);
+    });
+
     it('counts a request the NVD did not answer toward the pace', async () => {
       fetchMock.mockRejectedValueOnce(new Error('fetch failed')).mockResolvedValue(answer([]));
 
@@ -190,7 +242,7 @@ describe('NvdService', () => {
       expect(pause.mock.calls).toEqual([[6000]]);
     });
 
-    it('does not make a lookup answered from the local copy wait', async () => {
+    it('does not make a lookup answered from the kept answer wait', async () => {
       fetchMock.mockImplementation(() => Promise.resolve(answer([])));
       await service().lookup(CPE);
 
@@ -214,7 +266,7 @@ describe('NvdService', () => {
       expect([fetchMock.mock.calls.length, pause.mock.calls.length]).toEqual([0, 0]);
     });
 
-    it('still answers such a caller from the local copy, which needs no asking', async () => {
+    it('still answers such a caller from the kept answer, which needs no asking', async () => {
       fetchMock.mockResolvedValue(answer([cve('CVE-2021-23017')]));
       const kept = await service().lookup(CPE);
 
@@ -241,15 +293,13 @@ describe('NvdService', () => {
 
     it('does not hold up a caller waiting behind it when it leaves', async () => {
       const controller = new AbortController();
-      // Nothing is read from disk here, so the two callers join the line in the order they asked.
-      const answers = { read: () => Promise.resolve(null), save: () => Promise.resolve() };
 
       fetchMock.mockImplementation(() => Promise.resolve(answer([])));
       pause.mockReturnValueOnce(new Promise(() => undefined));
-      await service({ answers }).lookup(CPE);
+      await service().lookup(CPE);
 
-      const leaving = service({ answers }).lookup(OTHER_CPE, { signal: controller.signal });
-      const behind = service({ answers }).lookup(THIRD_CPE);
+      const leaving = service().lookup(OTHER_CPE, { signal: controller.signal });
+      const behind = service().lookup(THIRD_CPE);
 
       await vi.waitFor(() => {
         expect(pause).toHaveBeenCalledOnce();
@@ -310,7 +360,7 @@ describe('NvdService', () => {
       expect(pause.mock.calls).toEqual([[6000]]);
     });
 
-    it('gives a request half a minute to be answered, cancelled or not', async () => {
+    it('gives a request half a minute to be answered', async () => {
       const timeout = vi.spyOn(AbortSignal, 'timeout');
 
       fetchMock.mockResolvedValue(answer([]));
@@ -321,27 +371,40 @@ describe('NvdService', () => {
   });
 
   describe('never failing its caller', () => {
+    it('falls back to the answer it kept when it cannot so much as wait its turn', async () => {
+      fetchMock.mockResolvedValueOnce(answer([cve('CVE-2021-23017')]));
+      await service().lookup(CPE);
+      await service().lookup(OTHER_CPE);
+      pause.mockRejectedValue(new Error('The timer could not be set'));
+
+      await expect(service().lookup(CPE, { afresh: true })).resolves.toMatchObject({
+        status: 'found',
+        lookedUpAt: NOW.toISOString(),
+        advisories: [{ identifiers: ['CVE-2021-23017'] }],
+      });
+    });
+
     it('answers with what the NVD said even when that answer cannot be kept', async () => {
-      const answers = {
+      const unwritable = {
         read: () => Promise.resolve(null),
         save: () => Promise.reject(new Error('EACCES: permission denied')),
       };
 
       fetchMock.mockResolvedValue(answer([cve('CVE-2021-23017')]));
 
-      await expect(service({ answers }).lookup(CPE)).resolves.toMatchObject({
+      await expect(service({ answers: unwritable }).lookup(CPE)).resolves.toMatchObject({
         status: 'found',
         advisories: [{ identifiers: ['CVE-2021-23017'] }],
       });
     });
 
     it('answers that the NVD could not be asked when something it relies on fails outright', async () => {
-      const answers = {
+      const unreadable = {
         read: () => Promise.reject(new Error('EIO: i/o error')),
         save: () => Promise.resolve(),
       };
 
-      await expect(service({ answers }).lookup(CPE)).resolves.toEqual({ status: 'unavailable' });
+      await expect(service({ answers: unreadable }).lookup(CPE)).resolves.toEqual({ status: 'unavailable' });
     });
   });
 
@@ -414,8 +477,8 @@ describe('NvdService', () => {
     });
   });
 
-  describe('the local copy', () => {
-    it('answers a repeated lookup from the local copy without asking NVD again', async () => {
+  describe('the answers it keeps', () => {
+    it('answers a repeated lookup from the kept answer without asking NVD again', async () => {
       fetchMock.mockResolvedValue(answer([cve('CVE-2021-23017')]));
       const first = await service().lookup(CPE);
 
@@ -423,7 +486,7 @@ describe('NvdService', () => {
       expect(fetchMock).toHaveBeenCalledOnce();
     });
 
-    it('asks again once the local copy is more than a week old', async () => {
+    it('asks again once the kept answer is more than a week old', async () => {
       fetchMock.mockImplementation(() => Promise.resolve(answer([])));
       await service().lookup(CPE);
 
@@ -432,7 +495,7 @@ describe('NvdService', () => {
       expect(fetchMock).toHaveBeenCalledTimes(2);
     });
 
-    it('falls back to an old local copy, with its own date, when NVD cannot be reached', async () => {
+    it('falls back to an old kept answer, with its own date, when NVD cannot be reached', async () => {
       fetchMock.mockResolvedValueOnce(answer([cve('CVE-2021-23017')]));
       await service().lookup(CPE);
       fetchMock.mockRejectedValue(new Error('fetch failed'));
@@ -447,7 +510,7 @@ describe('NvdService', () => {
     describe('when a caller asks afresh, as a re-check does', () => {
       const LATER = new Date(NOW.getTime() + DAY_MS);
 
-      it('asks NVD even though the local copy is recent, and answers with what it says now', async () => {
+      it('asks NVD even though the kept answer is recent, and answers with what it says now', async () => {
         fetchMock.mockResolvedValueOnce(answer([]));
         await service().lookup(CPE);
         fetchMock.mockResolvedValueOnce(answer([cve('CVE-2026-0001')]));
@@ -459,7 +522,7 @@ describe('NvdService', () => {
         });
       });
 
-      it('keeps the new answer as the local copy', async () => {
+      it('keeps the new answer as the kept answer', async () => {
         fetchMock.mockResolvedValueOnce(answer([]));
         await service().lookup(CPE);
         fetchMock.mockResolvedValueOnce(answer([cve('CVE-2026-0001')]));
@@ -470,7 +533,7 @@ describe('NvdService', () => {
         });
       });
 
-      it('falls back to the local copy, with its own date, when NVD cannot be reached', async () => {
+      it('falls back to the kept answer, with its own date, when NVD cannot be reached', async () => {
         fetchMock.mockResolvedValueOnce(answer([cve('CVE-2021-23017')]));
         await service().lookup(CPE);
         fetchMock.mockRejectedValue(new Error('fetch failed'));
@@ -488,7 +551,7 @@ describe('NvdService', () => {
 
       await service().lookup(CPE);
 
-      await expect(readdir(cacheDirectory)).resolves.toEqual([]);
+      expect([...answers.kept.keys()]).toEqual([]);
     });
   });
 });
