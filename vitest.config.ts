@@ -66,7 +66,24 @@ export default defineConfig((): ViteUserConfig => {
             name: 'node',
             environment: 'node',
             include: ['**/*.spec.ts'],
+            exclude: ['**/node_modules/**', '**/*.browser.spec.ts'],
+          },
+        },
+        // Specs that drive the real headless browser against a fixture Target
+        // on 127.0.0.1 (`*.browser.spec.ts`). They run with every `vitest run`
+        // and count toward coverage like any other spec; the project exists
+        // only so that loading real pages gets more than a unit test's five
+        // seconds. They need the Chromium build `playwright-core` installs,
+        // and fail with the install command when it is missing.
+        {
+          extends: true,
+          test: {
+            name: 'browser',
+            environment: 'node',
+            include: ['**/*.browser.spec.ts'],
             exclude: ['**/node_modules/**'],
+            testTimeout: 30_000,
+            hookTimeout: 30_000,
           },
         },
         {
