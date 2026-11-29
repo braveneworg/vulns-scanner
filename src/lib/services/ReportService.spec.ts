@@ -5,6 +5,7 @@ import * as path from 'node:path';
 import { createReportRepository, type ReportRepository } from '@/lib/repositories/ReportRepository';
 import { renderReport } from '@/lib/scanner/report/render-report';
 import { nvdCannotBeAsked, nvdListing } from '@/lib/scanner/test-utils/nvd-lookups';
+import { buildScanResult } from '@/lib/scanner/test-utils/scan-result-fixture';
 import type { Advisory, AdvisorySet } from '@/lib/scanner/types/AdvisorySet';
 import type { NvdAdvisoryLookup } from '@/lib/scanner/types/NvdLookup';
 import type { ScanResult } from '@/lib/scanner/types/ScanResult';
@@ -13,8 +14,8 @@ import { createReportService, type ReportService } from './ReportService';
 
 /**
  * The Report service against real files in a temp directory, with the Advisory
- * data written out here and a stand-in for the NVD. Nothing is mocked: what it
- * saves is read back the way the app reads it.
+ * data written out here and a stand-in for the NVD. No module is mocked: what
+ * it saves is read back the way the app reads it.
  */
 
 const JQUERY_CPE = 'cpe:2.3:a:jquery:jquery:3.4.1:*:*:*:*:*:*:*';
@@ -45,26 +46,7 @@ const ADVISORIES: AdvisorySet = {
 };
 
 /** A scan that found jQuery 3.4.1 at a time when no Advisory covered it. */
-const scanned: ScanResult = {
-  enteredAddress: 'example.com',
-  target: 'https://example.com',
-  outcome: 'Complete',
-  outcomeDetail: null,
-  startedAt: '2026-11-14T10:00:00.123Z',
-  finishedAt: '2026-11-14T10:00:05.000Z',
-  scannedPages: [{ address: 'https://example.com/' }],
-  findings: [],
-  pageBudget: 25,
-  pagesAskedToAvoid: 0,
-  pagesNotLoaded: 0,
-  robotsFile: 'missing',
-  advisorySource: 'Retire.js repository',
-  advisoriesAsOf: '2026-11-11T21:21:53Z',
-  advisoriesRecheckedAt: null,
-  unexaminedScriptCount: 0,
-  detectedComponents: [{ name: 'jquery', version: '3.4.1', identifiedFrom: 'served-code', sightings: [] }],
-  checksPerformed: [],
-};
+const scanned = buildScanResult();
 
 describe('ReportService', () => {
   let directory: string;
@@ -131,9 +113,9 @@ describe('ReportService', () => {
 
     it('replaces the Report with the rendering of the re-checked result, so the two still agree', async () => {
       await service().recheck(id);
-      const rechecked = await reports.readResult(id);
+      const rendered = await reports.readResult(id).then((rechecked) => rechecked && renderReport(rechecked));
 
-      await expect(reports.readHtml(id)).resolves.toBe(rechecked === null ? '' : renderReport(rechecked));
+      await expect(reports.readHtml(id)).resolves.toBe(rendered);
     });
 
     it('shows in the Report what the re-check found', async () => {
@@ -218,17 +200,51 @@ describe('ReportService', () => {
         expect(lookUp).not.toHaveBeenCalled();
       });
 
-      it('rejects when the Advisory data cannot be read, and leaves the saved Report as it was', async () => {
-        const before = await reports.readHtml(id);
-        const failing = createReportService({
-          reports,
-          loadAdvisories: () => Promise.reject(new Error('The Retire.js advisory data could not be read.')),
+      it('answers null for an id that is not a Report id at all', async () => {
+        await expect(service().recheck('../secret')).resolves.toBeNull();
+      });
+
+      it('answers null for a Report whose saved result can no longer be read, and leaves it alone', async () => {
+        const damaged = { ...scanned, outcome: 'Nonsense' } as unknown as ScanResult;
+
+        await reports.replace(id, damaged, 'the Report as it was');
+
+        expect([await service().recheck(id), await reports.readHtml(id)]).toEqual([null, 'the Report as it was']);
+      });
+
+      describe('because the Advisory data cannot be read', () => {
+        const failing = (): ReportService =>
+          createReportService({
+            reports,
+            loadAdvisories: () => Promise.reject(new Error('The Retire.js advisory data could not be read.')),
+            lookUp: nvdCannotBeAsked,
+            now: () => RECHECKED_AT,
+          });
+
+        it('rejects', async () => {
+          await expect(failing().recheck(id)).rejects.toThrow('could not be read');
+        });
+
+        it('leaves the saved result and its Report as they were', async () => {
+          const before = [await reports.readResult(id), await reports.readHtml(id)];
+
+          await failing()
+            .recheck(id)
+            .catch(() => null);
+
+          expect([await reports.readResult(id), await reports.readHtml(id)]).toEqual(before);
+        });
+      });
+
+      it('rejects when the re-checked Report cannot be written', async () => {
+        const unwritable = createReportService({
+          reports: { ...reports, replace: () => Promise.reject(new Error('EACCES: permission denied')) },
+          loadAdvisories: () => Promise.resolve(ADVISORIES),
           lookUp: nvdCannotBeAsked,
           now: () => RECHECKED_AT,
         });
 
-        await expect(failing.recheck(id)).rejects.toThrow('could not be read');
-        await expect(reports.readHtml(id)).resolves.toBe(before);
+        await expect(unwritable.recheck(id)).rejects.toThrow('EACCES');
       });
     });
   });

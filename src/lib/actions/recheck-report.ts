@@ -31,8 +31,10 @@ export const recheckReport = async (input: unknown): Promise<RecheckReportResult
     return { success: false, error: MESSAGES.invalid };
   }
 
+  const { reportId } = parsedInput.data;
+
   try {
-    const rechecked = await createReportService().recheck(parsedInput.data.reportId);
+    const rechecked = await createReportService().recheck(reportId);
 
     if (rechecked === null) {
       return { success: false, error: MESSAGES.unreadable };

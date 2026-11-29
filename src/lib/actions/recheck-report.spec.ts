@@ -47,13 +47,18 @@ describe('recheckReport', () => {
   });
 
   // A scan and a re-check used to refuse each other. The NVD lookup keeps the pace for both now.
-  it('goes ahead while a scan is running', async () => {
-    beginScan('example.org');
+  describe('while a scan is running', () => {
+    beforeEach(() => {
+      beginScan('example.org');
+    });
 
-    const result = await recheckReport({ reportId: REPORT_ID });
+    afterEach(() => {
+      endScan();
+    });
 
-    endScan();
-    expect(result).toMatchObject({ success: true });
+    it('goes ahead all the same', async () => {
+      await expect(recheckReport({ reportId: REPORT_ID })).resolves.toMatchObject({ success: true });
+    });
   });
 
   describe('when the Report no longer exists', () => {

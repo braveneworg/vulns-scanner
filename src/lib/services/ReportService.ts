@@ -12,10 +12,10 @@ import type { ScanResult } from '@/lib/scanner/types/ScanResult';
 import { createNvdService } from './NvdService';
 
 /**
- * What a saved Report is: a scan's result and the document rendered from it,
- * written together. Everything that writes a Report goes through here, and is
+ * A Report as it is kept: the document, and beside it the scan's result it
+ * was rendered from. Everything that writes one goes through here, and is
  * handed a result only. The document is always the rendering of the result
- * saved beside it, so the two cannot disagree.
+ * saved beside it, so a caller cannot make the two disagree.
  *
  * Reading a Report, and listing them, needs none of this: the repository is
  * read directly.
@@ -46,22 +46,18 @@ export interface ReportServiceOptions {
   reports?: ReportRepository;
   /** Reads the Retire.js data as it is now. */
   loadAdvisories?: () => Promise<AdvisorySet>;
-  /** Asks the NVD about a product and version. */
+  /** Asks the NVD about a product and version. Left out, the NVD is asked with the key the environment holds. */
   lookUp?: NvdAdvisoryLookup;
   now?: () => Date;
 }
 
-/** The NVD, asked with the key the environment holds when the question is put, not when the service was made. */
-const askNvd: NvdAdvisoryLookup = (cpeName, options) =>
-  createNvdService({ apiKey: nvdApiKey() }).lookup(cpeName, options);
-
 export const createReportService = ({
   reports = createReportRepository(),
   loadAdvisories = loadAdvisorySet,
-  lookUp = askNvd,
+  lookUp,
   now = () => new Date(),
 }: ReportServiceOptions = {}): ReportService => ({
-  save: (result) => reports.save(result, renderReport(result)),
+  save: async (result) => reports.save(result, renderReport(result)),
 
   recheck: async (reportId) => {
     const [saved, advisories] = await Promise.all([reports.readResult(reportId), loadAdvisories()]);
@@ -70,10 +66,12 @@ export const createReportService = ({
       return null;
     }
 
+    // One lookup for the whole re-check, with the key as it is when the re-check is asked for.
+    const askNvd = lookUp ?? createNvdService({ apiKey: nvdApiKey() }).lookup;
     const rechecked = await recheckResult(saved, {
       advisories,
       // Asked afresh, not from a recent kept answer: a re-check is for what was published since.
-      lookUp: (cpeName) => lookUp(cpeName, { afresh: true }),
+      lookUp: (cpeName) => askNvd(cpeName, { afresh: true }),
       now: now(),
     });
 

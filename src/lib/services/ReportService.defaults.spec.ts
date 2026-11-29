@@ -1,7 +1,6 @@
 import { loadAdvisorySet } from '@/lib/repositories/AdvisoryRepository';
-import { createReportRepository } from '@/lib/repositories/ReportRepository';
+import { buildScanResult } from '@/lib/scanner/test-utils/scan-result-fixture';
 import type { NvdAdvisoryLookup } from '@/lib/scanner/types/NvdLookup';
-import type { ScanResult } from '@/lib/scanner/types/ScanResult';
 
 import { createNvdService } from './NvdService';
 import { createReportService } from './ReportService';
@@ -10,7 +9,8 @@ import { createReportService } from './ReportService';
  * What the Report service uses when it is given nothing, as the app gives it
  * nothing: the Reports folder, the local Retire.js data, the NVD and the
  * clock. What it does with them is specified in ReportService.spec.ts, with
- * real files; here the three are stand-ins so that nothing is read or asked.
+ * real files. Here the first three are stand-ins and the clock is held, so
+ * that nothing is read, written or asked.
  */
 
 const { readResult, replace, save } = vi.hoisted(() => ({ readResult: vi.fn(), replace: vi.fn(), save: vi.fn() }));
@@ -18,32 +18,18 @@ const { readResult, replace, save } = vi.hoisted(() => ({ readResult: vi.fn(), r
 vi.mock('@/lib/repositories/AdvisoryRepository', () => ({ loadAdvisorySet: vi.fn() }));
 vi.mock('@/lib/services/NvdService', () => ({ createNvdService: vi.fn() }));
 vi.mock('@/lib/repositories/ReportRepository', () => ({
-  createReportRepository: vi.fn(() => ({ readResult, replace, save })),
+  createReportRepository: () => ({ readResult, replace, save }),
 }));
 
 const REPORT_ID = '20261114T100000123Z-example.com';
 const lookupInNvd = vi.fn<NvdAdvisoryLookup>();
 
-const saved: ScanResult = {
-  enteredAddress: 'example.com',
-  target: 'https://example.com',
-  outcome: 'Complete',
-  outcomeDetail: null,
-  startedAt: '2026-11-14T10:00:00.123Z',
-  finishedAt: '2026-11-14T10:00:05.000Z',
-  scannedPages: [{ address: 'https://example.com/' }],
-  findings: [],
-  pageBudget: 25,
-  pagesAskedToAvoid: 0,
-  pagesNotLoaded: 0,
-  robotsFile: 'missing',
-  advisorySource: 'Retire.js repository',
-  advisoriesAsOf: '2026-11-11T21:21:53Z',
-  advisoriesRecheckedAt: null,
-  unexaminedScriptCount: 0,
-  detectedComponents: [{ name: 'jquery', version: '3.4.1', identifiedFrom: 'served-code', sightings: [] }],
-  checksPerformed: [],
-};
+const saved = buildScanResult({
+  detectedComponents: [
+    { name: 'jquery', version: '3.4.1', identifiedFrom: 'served-code', sightings: [] },
+    { name: 'lodash', version: '4.17.15', identifiedFrom: 'served-code', sightings: [] },
+  ],
+});
 
 describe('ReportService, given nothing', () => {
   beforeEach(() => {
@@ -64,10 +50,10 @@ describe('ReportService, given nothing', () => {
     vi.unstubAllEnvs();
   });
 
-  it('keeps Reports where the app reads them from', async () => {
+  it('keeps Reports in the app’s own Report repository', async () => {
     await createReportService().save(saved);
 
-    expect([vi.mocked(createReportRepository).mock.calls, save.mock.calls.length]).toEqual([[[]], 1]);
+    expect(save).toHaveBeenCalledExactlyOnceWith(saved, expect.stringMatching(/^<!doctype html>/));
   });
 
   it('re-checks against the local copy of the Retire.js data', async () => {
@@ -76,15 +62,31 @@ describe('ReportService, given nothing', () => {
     });
   });
 
-  it('asks the NVD, with the key set in the environment', async () => {
+  // One lookup service for the whole re-check, made when the re-check is asked for, with the key as it is then.
+  it('asks the NVD about every component through one lookup, with the key set in the environment', async () => {
     vi.stubEnv('NVD_API_KEY', 'placeholder-key');
 
     await createReportService().recheck(REPORT_ID);
 
     expect([vi.mocked(createNvdService).mock.calls, lookupInNvd.mock.calls.length]).toEqual([
       [[{ apiKey: 'placeholder-key' }]],
-      1,
+      2,
     ]);
+  });
+
+  it('reads the key when a re-check is asked for, not when the service was made', async () => {
+    const service = createReportService();
+
+    vi.stubEnv('NVD_API_KEY', 'set-afterwards');
+    await service.recheck(REPORT_ID);
+
+    expect(createNvdService).toHaveBeenCalledExactlyOnceWith({ apiKey: 'set-afterwards' });
+  });
+
+  it('makes no lookup for a scan it only saves', async () => {
+    await createReportService().save(saved);
+
+    expect(createNvdService).not.toHaveBeenCalled();
   });
 
   it('asks without a key when none is set', async () => {
