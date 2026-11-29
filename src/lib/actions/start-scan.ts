@@ -10,7 +10,7 @@ import { createReportRepository } from '@/lib/repositories/ReportRepository';
 import { openBrowserSession } from '@/lib/scanner/browser/browser-session';
 import { CODE_PATTERNS } from '@/lib/scanner/checks/code-patterns';
 import { SECRET_PATTERNS } from '@/lib/scanner/checks/secret-patterns';
-import { contentPatternsOf, runtimeExpressionsOf } from '@/lib/scanner/components/detect-components';
+import { contentPatternsOf, runtimeExpressionsOf } from '@/lib/scanner/components/detected-components';
 import { renderReport } from '@/lib/scanner/report/render-report';
 import { beginScan, endScan, type ScanHandle } from '@/lib/services/ActiveScanService';
 import { createNvdService } from '@/lib/services/NvdService';

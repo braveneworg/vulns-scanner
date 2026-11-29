@@ -1,29 +1,45 @@
 import { mostSeriousFirst } from '@/lib/scanner/most-serious-first';
 import type { AdvisorySet } from '@/lib/scanner/types/AdvisorySet';
+import type { NvdAdvisoryLookup } from '@/lib/scanner/types/NvdLookup';
 import type { ScanResult } from '@/lib/scanner/types/ScanResult';
 
-import { componentFindings } from './detect-components';
-import { isServerSoftwareFinding } from './finding-source';
+import { matchComponents } from './detected-components';
+
+export interface RecheckSources {
+  /** The Retire.js data as it is now. */
+  advisories: AdvisorySet;
+  /** Asks the NVD about a product and version, as a re-check wants it asked. */
+  lookUp: NvdAdvisoryLookup;
+  /** When the re-check is made. */
+  now: Date;
+}
 
 /**
- * Matches a saved scan against Advisory data again, without visiting the
- * Target. The components the scan detected are fixed; which Advisories cover
- * them changes as new ones are published, so component Findings are rebuilt
- * from the newer Retire.js data together with the NVD answer each component
- * carries, and everything the scan itself observed is left as it was. It asks
- * nothing itself: the re-check asks the NVD again before calling it.
+ * Matches a saved scan against Advisories again, without visiting the Target.
+ * The Detected Components the scan saved are fixed; which Advisories cover
+ * them changes as new ones are published. So every one of them is matched
+ * again, however it was identified, and its Findings are rebuilt. Everything
+ * the scan itself observed is left as it was.
  *
- * It cannot find a library the scan did not recognise at the time: that needs
- * a new scan.
+ * It cannot find a component the scan did not identify: that needs a new
+ * scan.
  */
-export const recheckResult = (result: ScanResult, advisories: AdvisorySet, now: Date): ScanResult => ({
-  ...result,
-  findings: mostSeriousFirst([
-    ...componentFindings(result.detectedComponents, advisories.libraries),
-    // Weaknesses are as observed. Server software Findings came from an NVD lookup, not from this data.
-    ...result.findings.filter((finding) => finding.kind === 'weakness' || isServerSoftwareFinding(finding)),
-  ]),
-  advisorySource: advisories.sourceName,
-  advisoriesAsOf: advisories.asOf,
-  advisoriesRecheckedAt: now.toISOString(),
-});
+export const recheckResult = async (
+  result: ScanResult,
+  { advisories, lookUp, now }: RecheckSources
+): Promise<ScanResult> => {
+  const { components, findings } = await matchComponents(result.detectedComponents, {
+    libraries: advisories.libraries,
+    lookUp,
+  });
+
+  return {
+    ...result,
+    detectedComponents: components,
+    // Weaknesses are as the scan observed them.
+    findings: mostSeriousFirst([...findings, ...result.findings.filter(({ kind }) => kind === 'weakness')]),
+    advisorySource: advisories.sourceName,
+    advisoriesAsOf: advisories.asOf,
+    advisoriesRecheckedAt: now.toISOString(),
+  };
+};

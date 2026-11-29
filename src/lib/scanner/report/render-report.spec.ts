@@ -34,7 +34,6 @@ const buildResult = (overrides: Partial<ScanResult> = {}): ScanResult => ({
   advisoriesAsOf: '2026-11-11T21:21:53Z',
   advisoriesRecheckedAt: null,
   unexaminedScriptCount: 0,
-  serverSoftware: [],
   detectedComponents: [],
   checksPerformed: ['Missing Referrer-Policy', 'No Content-Security-Policy'],
   ...overrides,
@@ -149,6 +148,7 @@ describe('renderReport', () => {
       kind: 'component',
       component: 'jquery',
       version: '1.6.2',
+      identifiedFrom: 'served-code',
       severity: 'High',
       confidence: 'Confirmed',
       advisories: [
@@ -242,7 +242,7 @@ describe('renderReport', () => {
     });
   });
 
-  describe('server software a Target announced', () => {
+  describe('a component the Target reported about itself', () => {
     const nvd = (id: string, severity: 'Critical' | 'High', knownExploitedSince?: string) => ({
       summary: `Description of ${id}.`,
       severity,
@@ -255,19 +255,14 @@ describe('renderReport', () => {
       kind: 'component',
       component: 'Apache HTTP Server',
       version: '2.4.41',
+      identifiedFrom: 'self-report',
       severity: 'Critical',
       confidence: 'Unconfirmed',
       advisories: [nvd('CVE-2021-41773', 'High', '2021-11-03'), nvd('CVE-2021-44790', 'Critical')],
       sightings: [{ pageAddress: 'https://example.com/', evidence: ['Server: Apache/2.4.41 (Ubuntu)'] }],
     };
-    const software = (distribution: string | null) => ({
-      product: 'Apache HTTP Server',
-      version: '2.4.41',
-      distribution,
-      lookup: 'advisories' as const,
-      lookedUpAt: '2026-11-14T12:00:00.000Z',
-    });
-    const text = textOf(buildResult({ findings: [apache], serverSoftware: [software('Ubuntu')] }));
+    const onUbuntu: ComponentFinding = { ...apache, distribution: 'Ubuntu' };
+    const text = textOf(buildResult({ findings: [onUbuntu] }));
 
     it('is labelled Unconfirmed', () => {
       expect(text).toContain('Apache HTTP Server 2.4.41 Critical Unconfirmed Component');
@@ -286,14 +281,25 @@ describe('renderReport', () => {
     });
 
     it('leaves the distribution caveat out when the banner names none', () => {
-      expect(textOf(buildResult({ findings: [apache], serverSoftware: [software(null)] }))).not.toContain(
-        'Distributions fix vulnerabilities'
-      );
+      expect(textOf(buildResult({ findings: [apache] }))).not.toContain('Distributions fix vulnerabilities');
     });
 
     it('lists an Advisory known to be exploited first, and says so', () => {
       expect(text).toEqual(
         expect.stringMatching(/CVE-2021-41773.*Known to be exploited since 2021-11-03.*CVE-2021-44790/)
+      );
+    });
+
+    // A result saved before where a reported component was seen was kept with it has none to show.
+    it('leaves out where it was seen when that was not saved', () => {
+      expect(textOf(buildResult({ findings: [{ ...apache, sightings: [] }] }))).not.toContain('Seen on');
+    });
+
+    it('uses the singular for one Advisory', () => {
+      const one = { ...apache, advisories: apache.advisories.slice(0, 1) };
+
+      expect(textOf(buildResult({ findings: [one] }))).toContain(
+        '1 published Advisory names this version of Apache HTTP Server.'
       );
     });
 
@@ -311,8 +317,7 @@ describe('renderReport', () => {
     it('keeps to the glossary’s words', () => {
       const rich = textOf(
         buildResult({
-          findings: [apache],
-          serverSoftware: [software('Ubuntu')],
+          findings: [onUbuntu],
           unexaminedScriptCount: 2,
           advisoriesRecheckedAt: '2027-03-02T09:30:00.000Z',
         })
@@ -326,7 +331,7 @@ describe('renderReport', () => {
         ...apache,
         advisories: Array.from({ length: 102 }, (_unused, index) => nvd(`CVE-2020-${1000 + index}`, 'High')),
       };
-      const longResult = buildResult({ findings: [many], serverSoftware: [software(null)] });
+      const longResult = buildResult({ findings: [many] });
       const [inView = '', foldedAway = ''] = renderReport(longResult).split('<details');
 
       it('says how many there are', () => {
@@ -347,9 +352,7 @@ describe('renderReport', () => {
       });
 
       it('folds nothing away for a list of 20 or fewer', () => {
-        expect(renderReport(buildResult({ findings: [apache], serverSoftware: [software(null)] }))).not.toContain(
-          '<details'
-        );
+        expect(renderReport(buildResult({ findings: [apache] }))).not.toContain('<details');
       });
 
       it('uses the singular for one Advisory folded away', () => {
@@ -527,32 +530,7 @@ describe('renderReport', () => {
 
     it('says which Findings were re-checked after the scan', () => {
       expect(textOf(buildResult({ advisoriesRecheckedAt: '2027-03-02T09:30:00.000Z' }))).toContain(
-        'Findings for components identified from the code the Target served were re-checked on 2027-03-02 without visiting the Target again.'
-      );
-    });
-
-    it('says a re-check did not look server software up again', () => {
-      const result = buildResult({
-        advisoriesRecheckedAt: '2027-03-02T09:30:00.000Z',
-        serverSoftware: [
-          {
-            product: 'nginx',
-            version: '1.18.0',
-            distribution: null,
-            lookup: 'none',
-            lookedUpAt: '2026-11-14T12:00:00Z',
-          },
-        ],
-      });
-
-      expect(textOf(result)).toContain(
-        'Server software the Target announced was not looked up again: what the Report says about it is as of the scan.'
-      );
-    });
-
-    it('says nothing about server software in a re-check when the Target announced none', () => {
-      expect(textOf(buildResult({ advisoriesRecheckedAt: '2027-03-02T09:30:00.000Z' }))).not.toContain(
-        'not looked up again'
+        'Findings for Detected Components were re-checked on 2027-03-02 without visiting the Target again.'
       );
     });
 
@@ -569,8 +547,8 @@ describe('renderReport', () => {
     it('lists every Detected Component, including those with no Advisories', () => {
       const result = buildResult({
         detectedComponents: [
-          { name: 'jquery', version: '3.7.1', sightings: [] },
-          { name: 'vue', version: '3.4.0', sightings: [] },
+          { name: 'jquery', version: '3.7.1', identifiedFrom: 'served-code', sightings: [] },
+          { name: 'vue', version: '3.4.0', identifiedFrom: 'served-code', sightings: [] },
         ],
       });
 
@@ -587,7 +565,11 @@ describe('renderReport', () => {
         range: null,
       };
       const asked = (nvd: DetectedComponent['nvd']): ScanResult =>
-        buildResult({ detectedComponents: [{ name: 'jquery', version: '1.12.4', sightings: [], nvd }] });
+        buildResult({
+          detectedComponents: [
+            { name: 'jquery', version: '1.12.4', identifiedFrom: 'served-code', sightings: [], nvd },
+          ],
+        });
 
       it.each<[string, ComponentNvdLookup, string]>([
         [
@@ -634,16 +616,18 @@ describe('renderReport', () => {
         );
       });
 
-      it('carries the notice once when server software was looked up there too', () => {
+      it('carries the notice once, however many components were looked up there', () => {
+        const base = asked({ status: 'unavailable' });
         const both = {
-          ...asked({ status: 'unavailable' }),
-          serverSoftware: [
+          ...base,
+          detectedComponents: [
+            ...base.detectedComponents,
             {
-              product: 'nginx',
+              name: 'nginx',
               version: '1.18.0',
-              distribution: null,
-              lookup: 'none' as const,
-              lookedUpAt: LOOKED_UP_AT,
+              identifiedFrom: 'self-report' as const,
+              sightings: [],
+              nvd: { status: 'found' as const, advisories: [], lookedUpAt: LOOKED_UP_AT },
             },
           ],
         };
@@ -677,11 +661,24 @@ describe('renderReport', () => {
         const text = coverageOf({
           ...asked({ status: 'found', advisories: [entry], lookedUpAt: LOOKED_UP_AT }),
           detectedComponents: [
-            { name: 'jquery', version: '1.12.4', sightings: [], nvd: { status: 'unavailable' } },
-            { name: 'vue', version: '2.6.10', sightings: [], nvd: { status: 'not-known' } },
+            {
+              name: 'jquery',
+              version: '1.12.4',
+              identifiedFrom: 'served-code',
+              sightings: [],
+              nvd: { status: 'unavailable' },
+            },
+            {
+              name: 'vue',
+              version: '2.6.10',
+              identifiedFrom: 'served-code',
+              sightings: [],
+              nvd: { status: 'not-known' },
+            },
             {
               name: 'lodash',
               version: '4.17.15',
+              identifiedFrom: 'served-code',
               sightings: [],
               nvd: { status: 'found', advisories: [], lookedUpAt: LOOKED_UP_AT },
             },
@@ -715,42 +712,114 @@ describe('renderReport', () => {
       expect(textOf(buildResult())).not.toContain('too large or too slow');
     });
 
-    describe('server software', () => {
-      const record = (lookup: 'advisories' | 'none' | 'unavailable' | 'not-known', product = 'nginx') => ({
-        product,
+    describe('components the Target reported about itself', () => {
+      const LOOKED_UP_AT = '2026-11-14T12:00:00.000Z';
+      const listed = {
+        summary: 'Description of CVE-2021-23017.',
+        severity: 'High' as const,
+        identifiers: ['CVE-2021-23017'],
+        references: ['https://nvd.nist.gov/vuln/detail/CVE-2021-23017'],
+        range: null,
+      };
+      const nginx = (nvd: ComponentNvdLookup): DetectedComponent => ({
+        name: 'nginx',
         version: '1.18.0',
-        distribution: null,
-        lookup,
-        lookedUpAt: lookup === 'advisories' || lookup === 'none' ? '2026-11-14T12:00:00.000Z' : null,
+        identifiedFrom: 'self-report',
+        sightings: [],
+        nvd,
+      });
+      const reported = (nvd: ComponentNvdLookup): ScanResult => buildResult({ detectedComponents: [nginx(nvd)] });
+
+      it('says nothing of them when the Target reported none', () => {
+        expect(textOf(buildResult())).not.toMatch(/Reported by the Target|NVD/);
       });
 
-      it('says nothing when the Target announced none', () => {
-        expect(textOf(buildResult())).not.toMatch(/Server software|NVD/);
+      it('lists them in a group of their own, marked Unconfirmed, apart from those identified from served code', () => {
+        const result = buildResult({
+          detectedComponents: [
+            { name: 'jquery', version: '3.7.1', identifiedFrom: 'served-code', sightings: [] },
+            nginx({ status: 'not-known' }),
+          ],
+        });
+
+        expect(textOf(result)).toEqual(
+          expect.stringMatching(
+            /Detected Components\s+Identified from the code the Target served:\s+jquery 3\.7\.1.*Reported by the Target about itself \(Unconfirmed\):\s+nginx 1\.18\.0/
+          )
+        );
       });
 
-      it.each([
-        ['advisories', 'nginx 1.18.0: Advisories found in the NVD on 2026-11-14.'],
-        ['none', 'nginx 1.18.0: the NVD listed no Advisories for this version on 2026-11-14.'],
-        ['unavailable', 'nginx 1.18.0: the NVD could not be reached, so this version was not checked.'],
-        ['not-known', 'nginx 1.18.0: not checked, because the scanner has no NVD name for this product.'],
-      ] as const)('says what happened when the lookup ended as %s', (lookup, sentence) => {
-        expect(textOf(buildResult({ serverSoftware: [record(lookup)] }))).toContain(sentence);
+      // What limits identification from served code says nothing about what a Target reports.
+      it('says what identification from served code can miss before it lists what the Target reported', () => {
+        expect(textOf(reported({ status: 'not-known' }))).toEqual(
+          expect.stringMatching(
+            /In the code the Target served, components are identified from .* is not identified\.\s+Reported by the Target about itself/
+          )
+        );
+      });
+
+      // CONTEXT.md: a Detected Component is not "server software" of a kind of its own.
+      it('keeps to the glossary’s words', () => {
+        expect(textOf(reported({ status: 'found', advisories: [listed], lookedUpAt: LOOKED_UP_AT }))).not.toMatch(
+          /server software/i
+        );
+      });
+
+      it('says so when none was identified from served code but the Target reported some', () => {
+        expect(textOf(reported({ status: 'not-known' }))).toContain(
+          'No components were identified from the code the Target served.'
+        );
+      });
+
+      it('still lists them when no Advisory data was used, which they do not need', () => {
+        const withoutData = { ...reported({ status: 'not-known' }), advisorySource: null, advisoriesAsOf: null };
+
+        expect(textOf(withoutData)).toEqual(
+          expect.stringMatching(
+            /Detected Components\s+No Advisory data was used, so no component could be identified from the code the Target served\.\s+Reported by the Target about itself \(Unconfirmed\):\s+nginx 1\.18\.0/
+          )
+        );
+      });
+
+      it.each<[string, ComponentNvdLookup, string]>([
+        [
+          'found Advisories',
+          { status: 'found', advisories: [listed], lookedUpAt: LOOKED_UP_AT },
+          'nginx 1.18.0: Advisories found in the NVD on 2026-11-14.',
+        ],
+        [
+          'found none',
+          { status: 'found', advisories: [], lookedUpAt: LOOKED_UP_AT },
+          'nginx 1.18.0: the NVD listed no Advisories for this version on 2026-11-14.',
+        ],
+        [
+          'could not be asked',
+          { status: 'unavailable' },
+          'nginx 1.18.0: the NVD could not be reached, so this version was not checked.',
+        ],
+        [
+          'has no name for the product at that version',
+          { status: 'not-known' },
+          'nginx 1.18.0: not checked, because the scanner has no NVD name for this product at this version.',
+        ],
+      ])('says what happened when the NVD %s', (_case, nvd, sentence) => {
+        expect(textOf(reported(nvd))).toContain(sentence);
       });
 
       it('carries the notice NVD asks for whenever the NVD was asked', () => {
-        expect(textOf(buildResult({ serverSoftware: [record('none')] }))).toContain(
+        expect(textOf(reported({ status: 'found', advisories: [], lookedUpAt: LOOKED_UP_AT }))).toContain(
           'This product uses data from the NVD API but is not endorsed or certified by the NVD.'
         );
       });
 
       it('says what an NVD lookup cannot return', () => {
-        expect(textOf(buildResult({ serverSoftware: [record('none')] }))).toContain(
+        expect(textOf(reported({ status: 'found', advisories: [], lookedUpAt: LOOKED_UP_AT }))).toContain(
           'An Advisory the NVD has not yet analysed cannot be found this way.'
         );
       });
 
       it('leaves the NVD notice out when the NVD was never asked', () => {
-        expect(textOf(buildResult({ serverSoftware: [record('not-known')] }))).not.toContain('NVD API');
+        expect(textOf(reported({ status: 'not-known' }))).not.toContain('NVD API');
       });
     });
 

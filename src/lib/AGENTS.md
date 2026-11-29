@@ -19,11 +19,18 @@ Read with [`src/AGENTS.md`](../AGENTS.md).
   under `reports/` and `data/advisories/`). Nothing else touches the file
   system.
 - `scanner/` — the scanner's domain logic, as plain functions over
-  Observations: `checks/`, `components/`, `crawl/`, `report/`, `server/`, its
-  `types/`, and `browser/`, the only place that may import `playwright-core`
+  Observations: `checks/`, `components/`, `crawl/`, `report/`, its `types/`,
+  and `browser/`, the only place that may import `playwright-core`
   — the browser only records Observations, so everything else here is tested
   with hand-written ones. Services orchestrate it; it calls no service.
   Fixtures for its specs live in `scanner/test-utils/`, never beside
   production modules.
+  Detecting and matching components goes through `detected-components.ts`:
+  `detectComponents` (Observations in, no network) and `matchComponents`
+  (asks the NVD, builds the Findings). Specify what is behind them through
+  those two, in `detected-components.spec.ts`; the tables of NVD names are
+  data and are checked there as data. A Finding records how its component was
+  identified (`identifiedFrom`); never work that out from Confidence. Only
+  the reading of results saved before that was recorded still does.
 - Mark server-only modules with `'server-only'` (specs mock it:
   `vi.mock('server-only', () => ({}))`).

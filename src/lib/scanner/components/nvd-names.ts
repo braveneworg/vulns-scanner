@@ -1,4 +1,5 @@
 import type { DetectedComponent } from '@/lib/scanner/types/DetectedComponent';
+import type { Identification } from '@/lib/scanner/types/Identification';
 
 /**
  * The vendor and product the NVD files front-end software under, by the name
@@ -76,28 +77,56 @@ export const NVD_PRODUCTS: ReadonlyMap<string, string> = new Map([
   ['zrender', 'baidu:zrender'],
 ]);
 
+/**
+ * The vendor and product the NVD files a component under when the Target
+ * reported it about itself, by the name it is given then (`from-self-report.ts`).
+ */
+export const NVD_REPORTED_PRODUCTS: ReadonlyMap<string, string> = new Map([
+  ['Apache HTTP Server', 'apache:http_server'],
+  ['nginx', 'f5:nginx'],
+  ['OpenResty', 'openresty:openresty'],
+  ['Microsoft IIS', 'microsoft:internet_information_services'],
+  ['PHP', 'php:php'],
+  ['OpenSSL', 'openssl:openssl'],
+  ['Python', 'python:python'],
+]);
+
 /** Real versions have three or four parts; one with more than eight is not worth sending. */
 const MAX_VERSION_PARTS = 8;
 const NUMBER = /^\d{1,9}$/;
+/** The last part of a version a Target reports about itself may end in one letter, as OpenSSL's do (`1.1.1f`). */
+const NUMBER_AND_LETTER = /^\d{1,9}[a-z]?$/;
 
 /**
- * A version the NVD can be asked about by name: numbers and dots. A
- * pre-release or build suffix (`3.0.0-rc1`) is written differently in a CPE
- * name, so such a version is not asked about rather than asked about wrongly.
+ * A version the NVD can be asked about by name: numbers and dots, and for a
+ * version the Target reported, one letter at the end. A pre-release or build
+ * suffix (`3.0.0-rc1`) is written differently in a CPE name, so such a
+ * version is not asked about rather than asked about wrongly.
  */
-const isPlainVersion = (version: string): boolean => {
+const isPlainVersion = (version: string, identifiedFrom: Identification): boolean => {
   const parts = version.split('.');
+  const lastPart = identifiedFrom === 'self-report' ? NUMBER_AND_LETTER : NUMBER;
 
-  return parts.length <= MAX_VERSION_PARTS && parts.every((part) => NUMBER.test(part));
+  return (
+    parts.length <= MAX_VERSION_PARTS &&
+    parts.every((part, index) => (index === parts.length - 1 ? lastPart : NUMBER).test(part))
+  );
 };
 
 /**
  * The CPE name the NVD files this component and version under, or null when
- * the scanner knows none. The version comes from the Target, so it is checked
- * to be plain numbers and dots before it goes into the name.
+ * the scanner knows none. The version comes from the Target, or from a saved
+ * result, so it is checked to be plain before it goes into the name.
  */
-export const cpeNameOf = ({ name, version }: Pick<DetectedComponent, 'name' | 'version'>): string | null => {
-  const product = NVD_PRODUCTS.get(name);
+export const cpeNameOf = ({
+  name,
+  version,
+  identifiedFrom,
+}: Pick<DetectedComponent, 'name' | 'version' | 'identifiedFrom'>): string | null => {
+  // Which table names a component depends on how it was identified: the two kinds of name never mix.
+  const product = (identifiedFrom === 'self-report' ? NVD_REPORTED_PRODUCTS : NVD_PRODUCTS).get(name);
 
-  return product === undefined || !isPlainVersion(version) ? null : `cpe:2.3:a:${product}:${version}:*:*:*:*:*:*:*`;
+  return product === undefined || !isPlainVersion(version, identifiedFrom)
+    ? null
+    : `cpe:2.3:a:${product}:${version}:*:*:*:*:*:*:*`;
 };

@@ -22,7 +22,11 @@ const renderSighting = ({ pageAddress, evidence }: Sighting): string => `
       ${evidence.map((line) => `<code>${escapeHtml(line)}</code>`).join('\n      ')}
     </li>`;
 
-const renderSightings = (sightings: Sighting[]): string => `
+/** Where a Finding was seen, or nothing for one whose sightings were not saved with it. */
+const renderSightings = (sightings: Sighting[]): string =>
+  sightings.length === 0
+    ? ''
+    : `
   <h4>Seen on</h4>
   <ul class="sightings">${sightings.map(renderSighting).join('')}
   </ul>`;

@@ -1,4 +1,5 @@
 import type { Sighting } from './Finding';
+import type { Identification } from './Identification';
 import type { NvdLookup } from './NvdLookup';
 
 /**
@@ -8,13 +9,21 @@ import type { NvdLookup } from './NvdLookup';
 export type ComponentNvdLookup = NvdLookup | { status: 'not-known' };
 
 /**
- * Third-party software whose identity and version the scan established from
+ * Third-party software, at a particular version, that the scan identified from
  * the Target's responses. It is saved with a scan, with where it was seen, so
  * the result can be matched again later against newer Advisory data.
  */
 export interface DetectedComponent {
   name: string;
   version: string;
+  /** How it was identified, which is what sets the Confidence of its Finding. */
+  identifiedFrom: Identification;
+  /**
+   * The distribution named beside a version the Target reported about itself.
+   * A distribution patches its packages without changing the version, so the
+   * Report says so. Absent when none was named.
+   */
+  distribution?: string;
   sightings: Sighting[];
   /**
    * What the NVD listed for this version when the scan asked. It is saved so

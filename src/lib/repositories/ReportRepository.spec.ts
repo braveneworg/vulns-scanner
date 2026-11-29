@@ -37,8 +37,7 @@ const buildResult = (overrides: Partial<ScanResult> = {}): ScanResult => ({
   advisoriesAsOf: '2026-11-11T21:21:53Z',
   advisoriesRecheckedAt: null,
   unexaminedScriptCount: 0,
-  serverSoftware: [],
-  detectedComponents: [{ name: 'jquery', version: '3.7.1', sightings: [] }],
+  detectedComponents: [{ name: 'jquery', version: '3.7.1', identifiedFrom: 'served-code', sightings: [] }],
   checksPerformed: ['Missing Referrer-Policy'],
   ...overrides,
 });
@@ -139,6 +138,7 @@ describe('ReportRepository', () => {
           {
             name: 'jquery',
             version: '1.12.4',
+            identifiedFrom: 'served-code',
             sightings: [],
             nvd: {
               status: 'found',
@@ -155,8 +155,20 @@ describe('ReportRepository', () => {
               ],
             },
           },
-          { name: 'vue', version: '2.6.10', sightings: [], nvd: { status: 'unavailable' } },
-          { name: 'sessvars', version: '1.0', sightings: [], nvd: { status: 'not-known' } },
+          {
+            name: 'vue',
+            version: '2.6.10',
+            identifiedFrom: 'served-code',
+            sightings: [],
+            nvd: { status: 'unavailable' },
+          },
+          {
+            name: 'sessvars',
+            version: '1.0',
+            identifiedFrom: 'served-code',
+            sightings: [],
+            nvd: { status: 'not-known' },
+          },
         ],
       });
       const id = await repository.save(result, '<!doctype html>');
@@ -166,7 +178,9 @@ describe('ReportRepository', () => {
 
     it('returns null when what the NVD listed for a component is not in the shape the scanner saves', async () => {
       const id = await repository.save(buildResult(), '<!doctype html>');
-      const damaged = buildResult({ detectedComponents: [{ name: 'jquery', version: '3.7.1', sightings: [] }] });
+      const damaged = buildResult({
+        detectedComponents: [{ name: 'jquery', version: '3.7.1', identifiedFrom: 'served-code', sightings: [] }],
+      });
       const withBadLookup = {
         ...damaged,
         detectedComponents: [{ ...damaged.detectedComponents[0], nvd: { status: 'found' } }],
