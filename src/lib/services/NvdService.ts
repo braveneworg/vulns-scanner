@@ -41,6 +41,29 @@ export interface NvdService {
   lookup: NvdAdvisoryLookup;
 }
 
+/**
+ * The pace is the NVD's, not any one caller's: every scan and every re-check
+ * makes a service of its own, and all of them share the limit. So when the
+ * last request went out, and who is waiting to send the next, are kept once
+ * for the whole process. They are on `globalThis` because the Server Actions
+ * that start a scan and a re-check may be bundled apart, and a module-level
+ * variable would give each bundle its own pace.
+ */
+interface NvdPace {
+  /** When the last request was sent, in milliseconds, or null when none has been. */
+  lastSentAt: number | null;
+  /** Settles when everyone already waiting to send has had their turn. */
+  line: Promise<void>;
+}
+
+const store = globalThis as typeof globalThis & { vulnsScannerNvdPace?: NvdPace };
+
+const sharedPace = (): NvdPace => {
+  store.vulnsScannerNvdPace ??= { lastSentAt: null, line: Promise.resolve() };
+
+  return store.vulnsScannerNvdPace;
+};
+
 const toLookup = ({ advisories, lookedUpAt }: NvdCacheEntry): NvdLookup => ({
   status: 'found',
   advisories,
@@ -55,14 +78,35 @@ export const createNvdService = ({
   pause = waitFor,
   now = () => new Date(),
 }: NvdServiceOptions = {}): NvdService => {
-  let hasAsked = false;
+  /**
+   * Waits until a request may be sent: behind whoever was already waiting,
+   * then for what is left of the pause since the last request. The request
+   * counts as sent from the moment this returns, whatever becomes of it.
+   */
+  const waitForTurn = async (): Promise<void> => {
+    const pace = sharedPace();
+    const ahead = pace.line;
+    const turn = Promise.withResolvers<void>();
+
+    pace.line = ahead.then(() => turn.promise);
+
+    try {
+      await ahead;
+
+      const remaining = pace.lastSentAt === null ? 0 : pace.lastSentAt + PAUSE_BETWEEN_REQUESTS_MS - now().getTime();
+
+      if (remaining > 0) {
+        await pause(remaining);
+      }
+
+      pace.lastSentAt = now().getTime();
+    } finally {
+      turn.resolve();
+    }
+  };
 
   const askNvd = async (cpeName: string): Promise<NvdCacheEntry | null> => {
-    if (hasAsked) {
-      await pause(PAUSE_BETWEEN_REQUESTS_MS);
-    }
-
-    hasAsked = true;
+    await waitForTurn();
 
     try {
       const response = await request(`${NVD_CVE_API}?cpeName=${encodeURIComponent(cpeName)}&isVulnerable`, {
