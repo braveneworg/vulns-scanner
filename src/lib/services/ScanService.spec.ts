@@ -1,5 +1,6 @@
 import { CHECK_CATALOGUE } from '@/lib/scanner/checks/run-checks';
 import { buildObservation, findingNames, headersWith } from '@/lib/scanner/test-utils/observation-fixture';
+import { opening } from '@/lib/scanner/test-utils/opening-browser';
 import type { Observation } from '@/lib/scanner/types/Observation';
 import type { PageLoad } from '@/lib/scanner/types/PageLoad';
 import type { PageLoader } from '@/lib/scanner/types/PageLoader';
@@ -41,7 +42,7 @@ const scan = (typed: string, loadPage: PageLoader): Promise<ScanResult> => {
 
   return runScan({
     entry: entryFor(typed),
-    browser: browserWith(loadPage),
+    openBrowser: opening(browserWith(loadPage)),
     pause: () => Promise.resolve(),
     now: () => times.shift() ?? new Date(Number.NaN),
   });
@@ -168,7 +169,7 @@ describe('runScan', () => {
       vi.useFakeTimers({ now: new Date('2026-11-14T12:00:00.000Z') });
 
       await expect(
-        runScan({ entry: entryFor('example.com'), browser: browserWith(loaderFor({})) })
+        runScan({ entry: entryFor('example.com'), openBrowser: opening(browserWith(loaderFor({}))) })
       ).resolves.toMatchObject({
         startedAt: '2026-11-14T12:00:00.000Z',
       });
@@ -177,7 +178,7 @@ describe('runScan', () => {
     it('ends Unreachable when there is no address to try', async () => {
       const entry: EntryAddresses = { enteredAddress: 'example.com', candidates: [], schemeTyped: false };
 
-      await expect(runScan({ entry, browser: browserWith(loaderFor({})) })).resolves.toMatchObject({
+      await expect(runScan({ entry, openBrowser: opening(browserWith(loaderFor({}))) })).resolves.toMatchObject({
         outcome: 'Unreachable',
         outcomeDetail: 'No address was tried.',
       });

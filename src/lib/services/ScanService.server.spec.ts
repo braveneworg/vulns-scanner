@@ -1,4 +1,5 @@
 import { buildObservation, findingNames, headersWith } from '@/lib/scanner/test-utils/observation-fixture';
+import { opening } from '@/lib/scanner/test-utils/opening-browser';
 import type { Advisory } from '@/lib/scanner/types/AdvisorySet';
 import type { NvdAdvisoryLookup, NvdLookup } from '@/lib/scanner/types/NvdLookup';
 import type { ScanResult } from '@/lib/scanner/types/ScanResult';
@@ -22,7 +23,7 @@ const found = (...advisories: Advisory[]): NvdLookup => ({ status: 'found', advi
 const scan = (banner: string, lookupNvdAdvisories?: NvdAdvisoryLookup): Promise<ScanResult> =>
   runScan({
     entry: { enteredAddress: 'example.com', candidates: ['https://example.com/'], schemeTyped: true },
-    browser: {
+    openBrowser: opening({
       loadPage: () =>
         Promise.resolve({
           kind: 'loaded',
@@ -30,7 +31,7 @@ const scan = (banner: string, lookupNvdAdvisories?: NvdAdvisoryLookup): Promise<
         }),
       readRobotsFile: () => Promise.resolve({ status: 'missing' }),
       checkPlainHttp: () => Promise.resolve('not-checked'),
-    },
+    }),
     lookupNvdAdvisories,
     pause: () => Promise.resolve(),
   });

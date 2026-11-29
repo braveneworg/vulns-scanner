@@ -1,4 +1,5 @@
 import { buildObservation, findingNames, headersWith } from '@/lib/scanner/test-utils/observation-fixture';
+import { opening } from '@/lib/scanner/test-utils/opening-browser';
 import type { PageLoad } from '@/lib/scanner/types/PageLoad';
 import type { PageLoader } from '@/lib/scanner/types/PageLoader';
 import type { PlainHttpBehaviour } from '@/lib/scanner/types/PlainHttpBehaviour';
@@ -49,7 +50,7 @@ const crawl = (
   const pause = vi.fn(() => Promise.resolve());
   const result = runScan({
     entry: { enteredAddress: 'example.com', candidates: [`${TARGET}/`], schemeTyped: true },
-    browser: { loadPage, readRobotsFile, checkPlainHttp },
+    openBrowser: opening({ loadPage, readRobotsFile, checkPlainHttp }),
     pause,
     ...options,
   });
@@ -103,11 +104,11 @@ describe('runScan crawl', () => {
       const loadPage = siteOf({ '/': ['/a'], '/a': [] });
       const result = runScan({
         entry: { enteredAddress: 'example.com', candidates: [`${TARGET}/`], schemeTyped: true },
-        browser: {
+        openBrowser: opening({
           loadPage,
           readRobotsFile: () => Promise.resolve(NO_ROBOTS),
           checkPlainHttp: () => Promise.resolve('not-checked'),
-        },
+        }),
       });
 
       await vi.advanceTimersByTimeAsync(999);
@@ -311,11 +312,11 @@ describe('runScan crawl', () => {
 
     it('carries on when the question cannot be answered', async () => {
       const { result } = crawl(siteOf({ '/': [] }), {
-        browser: {
+        openBrowser: opening({
           loadPage: siteOf({ '/': [] }),
           readRobotsFile: () => Promise.resolve(NO_ROBOTS),
           checkPlainHttp: () => Promise.reject(new Error('boom')),
-        },
+        }),
       });
 
       await expect(result).resolves.toMatchObject({ outcome: 'Complete', findings: [] });
