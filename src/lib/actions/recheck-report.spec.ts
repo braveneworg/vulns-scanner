@@ -113,7 +113,7 @@ describe('recheckReport', () => {
     it('asks about each component the scan detected', async () => {
       await recheckReport({ reportId: REPORT_ID });
 
-      expect(lookupInNvd).toHaveBeenCalledExactlyOnceWith(JQUERY_CPE);
+      expect(lookupInNvd.mock.calls.map(([cpeName]) => cpeName)).toEqual([JQUERY_CPE]);
     });
 
     it('adds an Advisory the NVD has listed since the scan, to the result and to its Report', async () => {
@@ -158,7 +158,7 @@ describe('recheckReport', () => {
     it('asks the NVD afresh rather than reuse an answer it gave in the last week', async () => {
       await recheckReport({ reportId: REPORT_ID });
 
-      expect(createNvdService).toHaveBeenCalledWith(expect.objectContaining({ alwaysAsk: true }));
+      expect(lookupInNvd.mock.calls.map(([, options]) => options)).toEqual([{ afresh: true }]);
     });
 
     it('passes on an NVD key set in the environment', async () => {
@@ -166,7 +166,7 @@ describe('recheckReport', () => {
 
       await recheckReport({ reportId: REPORT_ID });
 
-      expect(createNvdService).toHaveBeenCalledExactlyOnceWith({ apiKey: 'placeholder-key', alwaysAsk: true });
+      expect(createNvdService).toHaveBeenCalledExactlyOnceWith({ apiKey: 'placeholder-key' });
     });
 
     it('asks without a key when none is set', async () => {
@@ -174,7 +174,7 @@ describe('recheckReport', () => {
 
       await recheckReport({ reportId: REPORT_ID });
 
-      expect(createNvdService).toHaveBeenCalledExactlyOnceWith({ apiKey: undefined, alwaysAsk: true });
+      expect(createNvdService).toHaveBeenCalledExactlyOnceWith({ apiKey: undefined });
     });
   });
 

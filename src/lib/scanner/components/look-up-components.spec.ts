@@ -54,16 +54,6 @@ describe('lookUpComponents', () => {
     expect(looked?.nvd).toEqual({ status: 'unavailable' });
   });
 
-  it('records a lookup that throws as one the NVD could not answer, and goes on to the next', async () => {
-    const lookUp = vi
-      .fn<NvdAdvisoryLookup>()
-      .mockRejectedValueOnce(new Error('fetch failed'))
-      .mockResolvedValueOnce(FOUND);
-    const looked = await lookUpComponents([component('jquery', '1.12.4'), component('lodash', '4.17.15')], lookUp);
-
-    expect(looked.map(({ nvd }) => nvd)).toEqual([{ status: 'unavailable' }, FOUND]);
-  });
-
   it('asks one at a time, because the NVD allows only a few requests at once', async () => {
     let asking = 0;
     let mostAtOnce = 0;
@@ -91,11 +81,8 @@ describe('lookUpComponents', () => {
       expect(looked?.nvd).toEqual(FOUND);
     });
 
-    it.each([
-      ['answers that it cannot be asked', () => Promise.resolve<NvdLookup>({ status: 'unavailable' })],
-      ['throws', () => Promise.reject(new Error('fetch failed'))],
-    ])('keeps the earlier answer, with its own date, when the lookup now %s', async (_case, lookUp) => {
-      const [looked] = await lookUpComponents([lookedUp(EARLIER)], lookUp);
+    it('keeps the earlier answer, with its own date, when the NVD cannot be asked now', async () => {
+      const [looked] = await lookUpComponents([lookedUp(EARLIER)], () => Promise.resolve({ status: 'unavailable' }));
 
       expect(looked?.nvd).toEqual(EARLIER);
     });

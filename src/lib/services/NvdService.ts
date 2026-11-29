@@ -8,9 +8,15 @@ import { waitFor } from '@/lib/wait-for';
 
 /**
  * Looks up, in the NVD, the Advisories published for a product and version:
- * server software a Target announced (ADR 0004), or a component the scan read
- * from the code it served. Only that product and version are sent; the
- * Target's address never is. Answers are kept in a local, git-ignored folder.
+ * server software a Target announced, or a component the scan read from the
+ * code it served. Only that product and version are sent; the Target's
+ * address never is. Answers are kept locally, so a repeated lookup need not
+ * ask again.
+ *
+ * Everything the NVD asks of its callers is kept in here. A lookup may be
+ * made from anywhere, any number at once: requests are sent one at a time, at
+ * the NVD's pace, whoever makes them. A lookup never rejects, and it stops
+ * when its caller cancels.
  */
 
 const NVD_CVE_API = 'https://services.nvd.nist.gov/rest/json/cves/2.0';
@@ -26,12 +32,6 @@ export interface NvdServiceOptions {
   answers?: NvdAnswerRepository;
   /** Sent in the `apiKey` header when present. A lookup must work without one. */
   apiKey?: string;
-  /**
-   * Asks NVD even when the local copy is recent, as a re-check does so that it
-   * finds what was published since. The local copy is still kept, and answers
-   * when NVD cannot be reached.
-   */
-  alwaysAsk?: boolean;
   fetch?: typeof fetch;
   pause?: (milliseconds: number) => Promise<void>;
   now?: () => Date;
@@ -64,54 +64,76 @@ const sharedPace = (): NvdPace => {
   return store.vulnsScannerNvdPace;
 };
 
+/** The signal of a caller who gave none: it is never cancelled. */
+const NEVER_CANCELLED = new AbortController().signal;
+
 const toLookup = ({ advisories, lookedUpAt }: NvdCacheEntry): NvdLookup => ({
   status: 'found',
   advisories,
   lookedUpAt,
 });
 
+/** How the service waits and tells the time. Both are given to it so that specs neither sleep nor depend on the date. */
+type Clock = Required<Pick<NvdServiceOptions, 'pause' | 'now'>>;
+
+/**
+ * Waits until a request may be sent: behind whoever was already waiting,
+ * then for what is left of the pause since the last request. Answers true
+ * when the request may go, and it counts as sent from that moment whatever
+ * becomes of it. Answers false when the caller cancelled first: they leave
+ * the line at once, and those behind them wait no longer for it.
+ */
+const waitForTurn = async (signal: AbortSignal, { pause, now }: Clock): Promise<boolean> => {
+  const pace = sharedPace();
+  const ahead = pace.line;
+  const turn = Promise.withResolvers<void>();
+  const cancelled = Promise.withResolvers<void>();
+  const leave = (): void => {
+    cancelled.resolve();
+  };
+
+  pace.line = ahead.then(() => turn.promise);
+  signal.addEventListener('abort', leave, { once: true });
+
+  try {
+    await Promise.race([ahead, cancelled.promise]);
+
+    const remaining = pace.lastSentAt === null ? 0 : pace.lastSentAt + PAUSE_BETWEEN_REQUESTS_MS - now().getTime();
+
+    if (remaining > 0 && !signal.aborted) {
+      await Promise.race([pause(remaining), cancelled.promise]);
+    }
+
+    if (signal.aborted) {
+      return false;
+    }
+
+    pace.lastSentAt = now().getTime();
+
+    return true;
+  } finally {
+    signal.removeEventListener('abort', leave);
+    turn.resolve();
+  }
+};
+
 export const createNvdService = ({
   answers = createNvdAnswerRepository(),
   apiKey,
-  alwaysAsk = false,
   fetch: request = fetch,
   pause = waitFor,
   now = () => new Date(),
 }: NvdServiceOptions = {}): NvdService => {
-  /**
-   * Waits until a request may be sent: behind whoever was already waiting,
-   * then for what is left of the pause since the last request. The request
-   * counts as sent from the moment this returns, whatever becomes of it.
-   */
-  const waitForTurn = async (): Promise<void> => {
-    const pace = sharedPace();
-    const ahead = pace.line;
-    const turn = Promise.withResolvers<void>();
-
-    pace.line = ahead.then(() => turn.promise);
-
-    try {
-      await ahead;
-
-      const remaining = pace.lastSentAt === null ? 0 : pace.lastSentAt + PAUSE_BETWEEN_REQUESTS_MS - now().getTime();
-
-      if (remaining > 0) {
-        await pause(remaining);
-      }
-
-      pace.lastSentAt = now().getTime();
-    } finally {
-      turn.resolve();
+  /** What the NVD says now, or null when it was not asked or did not answer. */
+  const askNvd = async (cpeName: string, signal: AbortSignal): Promise<NvdCacheEntry | null> => {
+    if (signal.aborted || !(await waitForTurn(signal, { pause, now }))) {
+      return null;
     }
-  };
-
-  const askNvd = async (cpeName: string): Promise<NvdCacheEntry | null> => {
-    await waitForTurn();
 
     try {
       const response = await request(`${NVD_CVE_API}?cpeName=${encodeURIComponent(cpeName)}&isVulnerable`, {
         headers: apiKey === undefined ? {} : { apiKey },
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        signal: AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]),
       });
 
       if (!response.ok) {
@@ -131,29 +153,35 @@ export const createNvdService = ({
     }
   };
 
+  const lookUp = async (cpeName: string, afresh: boolean, signal: AbortSignal): Promise<NvdLookup> => {
+    const cached = await answers.read(cpeName);
+    const isFresh = cached !== null && now().getTime() - new Date(cached.lookedUpAt).getTime() < CACHE_LIFETIME_MS;
+
+    if (cached !== null && isFresh && !afresh) {
+      return toLookup(cached);
+    }
+
+    const asked = await askNvd(cpeName, signal);
+
+    if (asked !== null) {
+      // Keeping the answer saves asking again. Failing to keep it must not lose the answer.
+      await answers.save(asked).catch(() => undefined);
+
+      return toLookup(asked);
+    }
+
+    // An old answer, shown with its own date, is better than none.
+    return cached === null ? LOOKUP_UNAVAILABLE : toLookup(cached);
+  };
+
   return {
-    lookup: async (cpeName) => {
+    lookup: async (cpeName, { afresh = false, signal = NEVER_CANCELLED } = {}) => {
       if (!PLAIN_APPLICATION_CPE.test(cpeName)) {
         return LOOKUP_UNAVAILABLE;
       }
 
-      const cached = await answers.read(cpeName);
-      const isFresh = cached !== null && now().getTime() - new Date(cached.lookedUpAt).getTime() < CACHE_LIFETIME_MS;
-
-      if (cached !== null && isFresh && !alwaysAsk) {
-        return toLookup(cached);
-      }
-
-      const asked = await askNvd(cpeName);
-
-      if (asked !== null) {
-        await answers.save(asked);
-
-        return toLookup(asked);
-      }
-
-      // An old answer, shown with its own date, is better than none.
-      return cached === null ? LOOKUP_UNAVAILABLE : toLookup(cached);
+      // Whatever goes wrong in here is a gap in coverage for the caller to report, never a failure of theirs.
+      return lookUp(cpeName, afresh, signal).catch(() => LOOKUP_UNAVAILABLE);
     },
   };
 };

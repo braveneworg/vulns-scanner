@@ -65,11 +65,11 @@ export const recheckReport = async (input: unknown): Promise<RecheckReportResult
       return { success: false, error: MESSAGES.unreadable };
     }
 
+    const { lookup } = createNvdService({ apiKey: nvdApiKey() });
     // Asked afresh, not from a recent local copy: a re-check is for what was published since.
     // An answer the NVD cannot give now leaves the one from the scan in place.
-    const detectedComponents = await lookUpComponents(
-      saved.detectedComponents,
-      createNvdService({ apiKey: nvdApiKey(), alwaysAsk: true }).lookup
+    const detectedComponents = await lookUpComponents(saved.detectedComponents, (cpeName) =>
+      lookup(cpeName, { afresh: true })
     );
     const rechecked = recheckResult({ ...saved, detectedComponents }, advisories, new Date());
 

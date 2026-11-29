@@ -1,5 +1,5 @@
 import type { ComponentNvdLookup, DetectedComponent } from '@/lib/scanner/types/DetectedComponent';
-import { LOOKUP_UNAVAILABLE, type NvdAdvisoryLookup } from '@/lib/scanner/types/NvdLookup';
+import type { NvdAdvisoryLookup } from '@/lib/scanner/types/NvdLookup';
 
 import { cpeNameOf } from './nvd-names';
 
@@ -12,8 +12,7 @@ const lookUpOne = async (component: DetectedComponent, lookUp: NvdAdvisoryLookup
     return { ...component, nvd: NOT_KNOWN };
   }
 
-  // A lookup that fails is a gap in coverage, never a failed scan.
-  const nvd = await lookUp(cpeName).catch(() => LOOKUP_UNAVAILABLE);
+  const nvd = await lookUp(cpeName);
   const earlier = component.nvd;
 
   return { ...component, nvd: nvd.status === 'unavailable' && earlier?.status === 'found' ? earlier : nvd };
@@ -22,8 +21,8 @@ const lookUpOne = async (component: DetectedComponent, lookUp: NvdAdvisoryLookup
 /**
  * Asks the NVD which Advisories it lists for each Detected Component it has a
  * name for, and records the answer on the component. Only the product and
- * version are sent. Lookups run one after another because the service behind
- * them is rate-limited.
+ * version are sent. A lookup never rejects: one that could not be made is
+ * recorded as an answer the NVD could not give.
  *
  * A re-check asks again about components a scan already looked up. An answer
  * the NVD cannot give now does not replace one it gave before: the earlier

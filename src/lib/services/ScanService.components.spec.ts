@@ -174,7 +174,16 @@ describe('runScan looking Detected Components up in the NVD', () => {
 
     await scanLookingUp(lookUp);
 
-    expect(lookUp).toHaveBeenCalledWith(JQUERY_CPE);
+    expect(lookUp.mock.calls.map(([cpeName]) => cpeName)).toContain(JQUERY_CPE);
+  });
+
+  it('hands every lookup the scan’s cancel signal, so cancelling stops the lookup itself', async () => {
+    const { signal } = new AbortController();
+    const lookUp = vi.fn(listing());
+
+    await scanLookingUp(lookUp, { signal });
+
+    expect(lookUp.mock.calls.map(([, options]) => options?.signal)).toEqual([signal]);
   });
 
   it('reports the Advisories the NVD lists together with the Retire.js ones, in one Finding', async () => {
@@ -224,7 +233,8 @@ describe('runScan looking Detected Components up in the NVD', () => {
     );
   });
 
-  it('asks nothing more once the scan is cancelled, and rejects with the reason', async () => {
+  // Not asking again after a cancel is the lookup's doing now: see NvdService.spec.ts.
+  it('rejects with the reason when the scan is cancelled while it is looking components up', async () => {
     const controller = new AbortController();
     const reason = new Error('Cancelled by the user.');
     const lookUp = vi.fn<NvdAdvisoryLookup>(() => {
@@ -241,6 +251,5 @@ describe('runScan looking Detected Components up in the NVD', () => {
     };
 
     await expect(scanLookingUp(lookUp, { load: announcing, signal: controller.signal })).rejects.toBe(reason);
-    expect(lookUp).toHaveBeenCalledOnce();
   });
 });

@@ -41,7 +41,7 @@ describe('runScan server software', () => {
 
     await scan('nginx/1.18.0', lookup);
 
-    expect(lookup).toHaveBeenCalledExactlyOnceWith(NGINX_CPE);
+    expect(lookup.mock.calls.map(([cpeName]) => cpeName)).toEqual([NGINX_CPE]);
   });
 
   it('reports one Unconfirmed Finding for the software, listing its Advisories in the order given', async () => {
@@ -96,13 +96,6 @@ describe('runScan server software', () => {
     await expect(scan('nginx/1.18.0', () => Promise.resolve({ status: 'unavailable' }))).resolves.toMatchObject({
       outcome: 'Complete',
       serverSoftware: [{ product: 'nginx', lookup: 'unavailable', lookedUpAt: null }],
-    });
-  });
-
-  it('completes the scan when the lookup itself throws', async () => {
-    await expect(scan('nginx/1.18.0', () => Promise.reject(new Error('boom')))).resolves.toMatchObject({
-      outcome: 'Complete',
-      serverSoftware: [{ lookup: 'unavailable' }],
     });
   });
 

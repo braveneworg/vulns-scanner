@@ -138,7 +138,7 @@ describe('startScan', () => {
 
       await startScan({ enteredAddress: 'example.com' });
 
-      expect(lookupInNvd).toHaveBeenCalledExactlyOnceWith('cpe:2.3:a:f5:nginx:1.18.0:*:*:*:*:*:*:*');
+      expect(lookupInNvd.mock.calls.map(([cpeName]) => cpeName)).toEqual(['cpe:2.3:a:f5:nginx:1.18.0:*:*:*:*:*:*:*']);
     });
 
     it('asks the NVD about the components the scan detected, and saves its answer with them', async () => {
@@ -149,8 +149,8 @@ describe('startScan', () => {
 
       await startScan({ enteredAddress: 'example.com' });
 
-      expect([lookupInNvd.mock.calls, save.mock.calls[0]?.[0].detectedComponents]).toEqual([
-        [['cpe:2.3:a:jquery:jquery:3.4.1:*:*:*:*:*:*:*']],
+      expect([lookupInNvd.mock.calls.map(([cpeName]) => cpeName), save.mock.calls[0]?.[0].detectedComponents]).toEqual([
+        ['cpe:2.3:a:jquery:jquery:3.4.1:*:*:*:*:*:*:*'],
         [
           expect.objectContaining({
             name: 'jquery',

@@ -200,6 +200,151 @@ describe('NvdService', () => {
     });
   });
 
+  describe('when the caller cancels', () => {
+    /** A request that stays unanswered until its signal is aborted, as a real one does. */
+    const unanswered = (_address: string | URL | Request, init?: RequestInit): Promise<Response> =>
+      new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          reject(new Error('This operation was aborted'));
+        });
+      });
+
+    it('does not ask at all for a caller that has already cancelled', async () => {
+      await expect(service().lookup(CPE, { signal: AbortSignal.abort() })).resolves.toEqual({ status: 'unavailable' });
+      expect([fetchMock.mock.calls.length, pause.mock.calls.length]).toEqual([0, 0]);
+    });
+
+    it('still answers such a caller from the local copy, which needs no asking', async () => {
+      fetchMock.mockResolvedValue(answer([cve('CVE-2021-23017')]));
+      const kept = await service().lookup(CPE);
+
+      await expect(service().lookup(CPE, { signal: AbortSignal.abort() })).resolves.toEqual(kept);
+    });
+
+    it('leaves the line at once when cancelled while waiting its turn', async () => {
+      const controller = new AbortController();
+
+      fetchMock.mockImplementation(() => Promise.resolve(answer([])));
+      pause.mockReturnValue(new Promise(() => undefined));
+      await service().lookup(CPE);
+
+      const waiting = service().lookup(OTHER_CPE, { signal: controller.signal });
+
+      await vi.waitFor(() => {
+        expect(pause).toHaveBeenCalledOnce();
+      });
+      controller.abort();
+
+      await expect(waiting).resolves.toEqual({ status: 'unavailable' });
+      expect(fetchMock).toHaveBeenCalledOnce();
+    });
+
+    it('does not hold up a caller waiting behind it when it leaves', async () => {
+      const controller = new AbortController();
+      // Nothing is read from disk here, so the two callers join the line in the order they asked.
+      const answers = { read: () => Promise.resolve(null), save: () => Promise.resolve() };
+
+      fetchMock.mockImplementation(() => Promise.resolve(answer([])));
+      pause.mockReturnValueOnce(new Promise(() => undefined));
+      await service({ answers }).lookup(CPE);
+
+      const leaving = service({ answers }).lookup(OTHER_CPE, { signal: controller.signal });
+      const behind = service({ answers }).lookup(THIRD_CPE);
+
+      await vi.waitFor(() => {
+        expect(pause).toHaveBeenCalledOnce();
+      });
+      controller.abort();
+      await leaving;
+
+      await expect(behind).resolves.toMatchObject({ status: 'found' });
+    });
+
+    it('does not count a request it never sent toward the pace', async () => {
+      const controller = new AbortController();
+
+      fetchMock.mockImplementation(() => Promise.resolve(answer([])));
+      pause.mockReturnValueOnce(new Promise(() => undefined));
+      await service().lookup(CPE);
+
+      const leaving = service().lookup(OTHER_CPE, { signal: controller.signal });
+
+      await vi.waitFor(() => {
+        expect(pause).toHaveBeenCalledOnce();
+      });
+      controller.abort();
+      await leaving;
+      await service({ now: () => new Date(NOW.getTime() + 6000) }).lookup(THIRD_CPE);
+
+      // Six seconds after the one request that was sent, the next goes out with no further wait.
+      expect(pause).toHaveBeenCalledOnce();
+    });
+
+    it('abandons the request in flight', async () => {
+      const controller = new AbortController();
+
+      fetchMock.mockImplementation(unanswered);
+      const asking = service().lookup(CPE, { signal: controller.signal });
+
+      await vi.waitFor(() => {
+        expect(fetchMock).toHaveBeenCalledOnce();
+      });
+      controller.abort();
+
+      await expect(asking).resolves.toEqual({ status: 'unavailable' });
+    });
+
+    it('counts a request it had already sent toward the pace all the same', async () => {
+      const controller = new AbortController();
+
+      fetchMock.mockImplementationOnce(unanswered).mockImplementation(() => Promise.resolve(answer([])));
+      const asking = service().lookup(CPE, { signal: controller.signal });
+
+      await vi.waitFor(() => {
+        expect(fetchMock).toHaveBeenCalledOnce();
+      });
+      controller.abort();
+      await asking;
+      await service().lookup(OTHER_CPE);
+
+      expect(pause.mock.calls).toEqual([[6000]]);
+    });
+
+    it('gives a request half a minute to be answered, cancelled or not', async () => {
+      const timeout = vi.spyOn(AbortSignal, 'timeout');
+
+      fetchMock.mockResolvedValue(answer([]));
+      await service().lookup(CPE);
+
+      expect(timeout).toHaveBeenCalledExactlyOnceWith(30_000);
+    });
+  });
+
+  describe('never failing its caller', () => {
+    it('answers with what the NVD said even when that answer cannot be kept', async () => {
+      const answers = {
+        read: () => Promise.resolve(null),
+        save: () => Promise.reject(new Error('EACCES: permission denied')),
+      };
+
+      fetchMock.mockResolvedValue(answer([cve('CVE-2021-23017')]));
+
+      await expect(service({ answers }).lookup(CPE)).resolves.toMatchObject({
+        status: 'found',
+        advisories: [{ identifiers: ['CVE-2021-23017'] }],
+      });
+    });
+
+    it('answers that the NVD could not be asked when something it relies on fails outright', async () => {
+      const answers = {
+        read: () => Promise.reject(new Error('EIO: i/o error')),
+        save: () => Promise.resolve(),
+      };
+
+      await expect(service({ answers }).lookup(CPE)).resolves.toEqual({ status: 'unavailable' });
+    });
+  });
+
   describe('reading the answer', () => {
     it('turns each entry into an Advisory with its identifier, English summary and a link to NVD', async () => {
       fetchMock.mockResolvedValue(answer([cve('CVE-2021-23017')]));
@@ -299,7 +444,7 @@ describe('NvdService', () => {
       });
     });
 
-    describe('when told always to ask, as a re-check is', () => {
+    describe('when a caller asks afresh, as a re-check does', () => {
       const LATER = new Date(NOW.getTime() + DAY_MS);
 
       it('asks NVD even though the local copy is recent, and answers with what it says now', async () => {
@@ -307,7 +452,7 @@ describe('NvdService', () => {
         await service().lookup(CPE);
         fetchMock.mockResolvedValueOnce(answer([cve('CVE-2026-0001')]));
 
-        await expect(service({ alwaysAsk: true, now: () => LATER }).lookup(CPE)).resolves.toMatchObject({
+        await expect(service({ now: () => LATER }).lookup(CPE, { afresh: true })).resolves.toMatchObject({
           status: 'found',
           lookedUpAt: LATER.toISOString(),
           advisories: [{ identifiers: ['CVE-2026-0001'] }],
@@ -318,7 +463,7 @@ describe('NvdService', () => {
         fetchMock.mockResolvedValueOnce(answer([]));
         await service().lookup(CPE);
         fetchMock.mockResolvedValueOnce(answer([cve('CVE-2026-0001')]));
-        await service({ alwaysAsk: true, now: () => LATER }).lookup(CPE);
+        await service({ now: () => LATER }).lookup(CPE, { afresh: true });
 
         await expect(service({ now: () => LATER }).lookup(CPE)).resolves.toMatchObject({
           advisories: [{ identifiers: ['CVE-2026-0001'] }],
@@ -330,7 +475,7 @@ describe('NvdService', () => {
         await service().lookup(CPE);
         fetchMock.mockRejectedValue(new Error('fetch failed'));
 
-        await expect(service({ alwaysAsk: true, now: () => LATER }).lookup(CPE)).resolves.toMatchObject({
+        await expect(service({ now: () => LATER }).lookup(CPE, { afresh: true })).resolves.toMatchObject({
           status: 'found',
           lookedUpAt: NOW.toISOString(),
           advisories: [{ identifiers: ['CVE-2021-23017'] }],
