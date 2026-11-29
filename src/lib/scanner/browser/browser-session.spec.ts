@@ -7,6 +7,15 @@ import { navigationHeaders, presentAsChrome, readChromeIdentity } from './browse
 import { openBrowserSession } from './browser-session';
 import { readUnseenSource } from './page-source';
 
+/**
+ * The browser module against a stand-in for Playwright. What the module makes
+ * of real pages is specified in the `*.browser.spec.ts` files beside this one,
+ * which load them in real Chromium. A spec belongs here only when a fixture
+ * Target cannot stage it: a fault (a timeout, a navigation with no response, a
+ * body that cannot be read, a page that goes away), the plain-HTTP question,
+ * which is always asked on port 80, or something the module's interface never
+ * shows, such as whether a tab was closed or work was left undone.
+ */
 vi.mock('playwright-core', () => ({ chromium: { launch: vi.fn() } }));
 
 // Both need a real page to act on; browser-identity.spec.ts tests them against one.
@@ -275,27 +284,6 @@ describe('openBrowserSession', () => {
       vi.useRealTimers();
     });
 
-    it('records which pattern matched, the version it captured and the script it was in', async () => {
-      launchWith(buildPage([bundle]));
-      const { loadPage } = await open();
-
-      await expect(loadPage('https://example.com/')).resolves.toMatchObject({
-        observation: {
-          contentMatches: [{ pattern: BANNER, version: '3.6.0', scriptAddress: APP }],
-          unexaminedScripts: [],
-        },
-      });
-    });
-
-    it('looks only at scripts, not at other files the page loads', async () => {
-      launchWith(buildPage([resource('https://www.example.com/site.css', '/*! jQuery v1.0.0 */', 'stylesheet')]));
-      const { loadPage } = await open();
-
-      await expect(loadPage('https://example.com/')).resolves.toMatchObject({
-        observation: { contentMatches: [] },
-      });
-    });
-
     it('does the matching in a separate blank page and closes it, so a slow match cannot stall the app', async () => {
       const { page } = launchWith(buildPage([bundle]));
       const { loadPage } = await open();
@@ -304,22 +292,6 @@ describe('openBrowserSession', () => {
 
       // Once for the Scanned Page's tab, once for the page the matching ran in.
       expect(page.close).toHaveBeenCalledTimes(2);
-    });
-
-    it('gives up on a script whose matching takes too long, and says which', async () => {
-      vi.useFakeTimers();
-      const page = buildPage([bundle]);
-
-      page.evaluate.mockReturnValue(new Promise(() => undefined));
-      launchWith(page);
-      const { loadPage } = await open();
-      const loading = loadPage('https://example.com/');
-
-      await vi.advanceTimersByTimeAsync(3000);
-
-      await expect(loading).resolves.toMatchObject({
-        observation: { contentMatches: [], unexaminedScripts: [APP] },
-      });
     });
 
     it('still closes the page a slow match was abandoned in', async () => {
@@ -335,17 +307,6 @@ describe('openBrowserSession', () => {
       await loading;
 
       expect(page.close).toHaveBeenCalledTimes(2);
-    });
-
-    it('does not look inside a script larger than 5 MB, and says which', async () => {
-      const page = buildPage([resource(APP, `/*! jQuery v3.6.0 */${'x'.repeat(5_000_001)}`)]);
-
-      launchWith(page);
-      const { loadPage } = await open();
-
-      await expect(loadPage('https://example.com/')).resolves.toMatchObject({
-        observation: { contentMatches: [], unexaminedScripts: [APP] },
-      });
     });
 
     it('lists a script whose body could not be read', async () => {
@@ -366,28 +327,6 @@ describe('openBrowserSession', () => {
 
       await expect(loadPage('https://example.com/')).resolves.toMatchObject({
         observation: { unexaminedScripts: [APP] },
-      });
-    });
-
-    it('examines a script once per scan, however many pages load it', async () => {
-      const { page } = launchWith(buildPage([bundle]));
-      const { loadPage } = await open();
-
-      await loadPage('https://example.com/');
-      await loadPage('https://example.com/about');
-
-      await expect(loadPage('https://example.com/contact')).resolves.toMatchObject({
-        observation: { contentMatches: [{ version: '3.6.0' }] },
-      });
-      expect(page.evaluate).toHaveBeenCalledOnce();
-    });
-
-    it('truncates an overlong captured version', async () => {
-      launchWith(buildPage([resource(APP, `/*! jQuery v${'9'.repeat(500)} */`)]));
-      const { loadPage } = await open();
-
-      await expect(loadPage('https://example.com/')).resolves.toMatchObject({
-        observation: { contentMatches: [{ version: '9'.repeat(64) }] },
       });
     });
 
@@ -440,8 +379,7 @@ describe('openBrowserSession', () => {
     });
   });
 
-  describe('looking inside script files for secrets and source maps', () => {
-    const APP = 'https://www.example.com/app.3f9c.js';
+  describe('looking inside served code for secrets', () => {
     // Assembled at run time so that no credential-shaped text sits in this file.
     const fakeKey = ['AK', 'IA', 'Z'.repeat(16)].join('');
     const secretPatterns = [
@@ -449,109 +387,7 @@ describe('openBrowserSession', () => {
       { kind: 'Broken', source: '(unclosed' },
     ];
 
-    it('records a secret by kind, script and masked beginning only', async () => {
-      launchWith(buildPage([resource(APP, `var config={key:"${fakeKey}"};`)]));
-      const { loadPage } = await openBrowserSession({ secretPatterns });
-
-      await expect(loadPage('https://example.com/')).resolves.toMatchObject({
-        observation: { secretSightings: [{ kind: 'AWS access key', masked: 'AKIA…', scriptAddress: APP }] },
-      });
-    });
-
-    it('never lets the secret itself out of the browser', async () => {
-      launchWith(buildPage([resource(APP, `var config={key:"${fakeKey}"};`)]));
-      const { loadPage } = await openBrowserSession({ secretPatterns });
-
-      expect(JSON.stringify(await loadPage('https://example.com/'))).not.toContain(fakeKey);
-    });
-
-    it('records a secret once per script, however often it appears', async () => {
-      launchWith(buildPage([resource(APP, `a="${fakeKey}";b="${fakeKey}";`)]));
-      const { loadPage } = await openBrowserSession({ secretPatterns });
-
-      await expect(loadPage('https://example.com/')).resolves.toMatchObject({
-        observation: { secretSightings: [{}] },
-      });
-    });
-
-    it.each([
-      ['//# sourceMappingURL=app.3f9c.js.map', true],
-      ['//@ sourceMappingURL=app.3f9c.js.map\n', true],
-      ['var note = "see sourceMappingURL in the docs";', false],
-    ])('reads a script ending %j as pointing to a source map: %s', async (ending, pointsToMap) => {
-      launchWith(buildPage([resource(APP, `var a=1;\n${ending}`)]));
-      const { loadPage } = await openBrowserSession({ secretPatterns });
-
-      await expect(loadPage('https://example.com/')).resolves.toMatchObject({
-        observation: { sourceMapScripts: pointsToMap ? [APP] : [] },
-      });
-    });
-
     describe('in the page’s own HTML', () => {
-      it('records a secret written into the page itself, with no script address', async () => {
-        unseen.source = `<script>window.config={key:"${fakeKey}"};`;
-        launchWith();
-        const { loadPage } = await openBrowserSession({ secretPatterns });
-
-        await expect(loadPage('https://example.com/')).resolves.toMatchObject({
-          observation: { secretSightings: [{ kind: 'AWS access key', masked: 'AKIA…', scriptAddress: null }] },
-        });
-      });
-
-      it('never lets that secret out of the browser either', async () => {
-        unseen.source = `<script>window.config={key:"${fakeKey}"};`;
-        launchWith();
-        const { loadPage } = await openBrowserSession({ secretPatterns });
-
-        expect(JSON.stringify(await loadPage('https://example.com/'))).not.toContain(fakeKey);
-      });
-
-      it.each([
-        ['a comment', `<!-- staging key: ${fakeKey} -->`],
-        ['an attribute', `<div id="app" data-page="{"props":{"key":"${fakeKey}"}}">`],
-        ['a hidden field', `<input type="hidden" name="key" value="${fakeKey}">`],
-      ])('records a secret left in %s', async (_description, source) => {
-        unseen.source = `<html>\n<body>\n${source}`;
-        launchWith();
-        const { loadPage } = await openBrowserSession({ secretPatterns });
-
-        await expect(loadPage('https://example.com/')).resolves.toMatchObject({
-          observation: { secretSightings: [{ kind: 'AWS access key', masked: 'AKIA…', scriptAddress: null }] },
-        });
-      });
-
-      it('lists secrets from script files and from the page together', async () => {
-        unseen.source = `<script>k="${fakeKey}"`;
-        launchWith(buildPage([resource(APP, `var config={key:"${fakeKey}"};`)]));
-        const { loadPage } = await openBrowserSession({ secretPatterns });
-
-        await expect(loadPage('https://example.com/')).resolves.toMatchObject({
-          observation: { secretSightings: [{ scriptAddress: APP }, { scriptAddress: null }] },
-        });
-      });
-
-      it('does not mistake library text in the page for a bundled library', async () => {
-        unseen.source = '<script>/*! jQuery v3.4.1 */';
-        launchWith();
-        const { loadPage } = await openBrowserSession({
-          secretPatterns,
-          contentPatterns: [String.raw`jQuery v(\d+\.\d+\.\d+)`],
-        });
-
-        await expect(loadPage('https://example.com/')).resolves.toMatchObject({
-          observation: { contentMatches: [] },
-        });
-      });
-
-      it('asks the page for the parts of its HTML a visitor does not read, and for no more than 5 MB', async () => {
-        const { page } = launchWith();
-        const { loadPage } = await openBrowserSession({ secretPatterns });
-
-        await loadPage('https://example.com/');
-
-        expect(page.evaluate).toHaveBeenCalledWith(readUnseenSource, 5_000_000);
-      });
-
       it('does not read the page’s own HTML at all when given neither secret nor code patterns', async () => {
         unseen.source = `<script>k="${fakeKey}"`;
         const { page } = launchWith();
@@ -560,16 +396,6 @@ describe('openBrowserSession', () => {
         await loadPage('https://example.com/');
 
         expect(page.evaluate).not.toHaveBeenCalled();
-      });
-
-      it('says so when the page’s own HTML is too large to look inside', async () => {
-        unseen.source = null;
-        launchWith();
-        const { loadPage } = await openBrowserSession({ secretPatterns });
-
-        await expect(loadPage('https://example.com/')).resolves.toMatchObject({
-          observation: { unexaminedScripts: ['https://www.example.com/home'], secretSightings: [] },
-        });
       });
 
       it('says so when the page’s own HTML cannot be read', async () => {
@@ -597,15 +423,6 @@ describe('openBrowserSession', () => {
         });
       });
     });
-
-    it('looks inside scripts when given only secret patterns', async () => {
-      const { page } = launchWith(buildPage([resource(APP, 'var a=1;')]));
-      const { loadPage } = await openBrowserSession({ secretPatterns });
-
-      await loadPage('https://example.com/');
-
-      expect(responseListeners(page)).toBe(1);
-    });
   });
 
   describe('looking inside served code for unsafe code', () => {
@@ -615,101 +432,6 @@ describe('openBrowserSession', () => {
       source: String.raw`document\.write\([^;]{0,80}?location\.href`,
     };
     const codePatterns = [WRITES_ADDRESS, { kind: 'broken', source: '(unclosed' }];
-    const SHARE_LINK = `var a=1;document.write("<a href='"+location.href+"'>Share</a>");`;
-
-    it('records unsafe code by kind, the code that matched and the script it was in', async () => {
-      launchWith(buildPage([resource(APP, SHARE_LINK)]));
-      const { loadPage } = await openBrowserSession({ codePatterns });
-
-      await expect(loadPage('https://example.com/')).resolves.toMatchObject({
-        observation: {
-          codeSightings: [
-            { kind: 'address-into-page', excerpt: `document.write("<a href='"+location.href`, scriptAddress: APP },
-          ],
-        },
-      });
-    });
-
-    it('quotes code on one line, however it was laid out', async () => {
-      launchWith(buildPage([resource(APP, 'document.write(\n      "<p>" +\n\t\tlocation.href)')]));
-      const { loadPage } = await openBrowserSession({ codePatterns });
-
-      await expect(loadPage('https://example.com/')).resolves.toMatchObject({
-        observation: { codeSightings: [{ excerpt: 'document.write( "<p>" + location.href' }] },
-      });
-    });
-
-    it('cuts the code it quotes off at 200 characters', async () => {
-      launchWith(buildPage([resource(APP, `eval(${'x'.repeat(500)})`)]));
-      const { loadPage } = await openBrowserSession({ codePatterns: [{ kind: 'long', source: 'eval\\(x{1,500}' }] });
-
-      await expect(loadPage('https://example.com/')).resolves.toMatchObject({
-        observation: { codeSightings: [{ excerpt: `eval(${'x'.repeat(195)}` }] },
-      });
-    });
-
-    it('records a pattern once per script, however often it matches', async () => {
-      launchWith(buildPage([resource(APP, `${SHARE_LINK}${SHARE_LINK}`)]));
-      const { loadPage } = await openBrowserSession({ codePatterns });
-
-      await expect(loadPage('https://example.com/')).resolves.toMatchObject({
-        observation: { codeSightings: [{}] },
-      });
-    });
-
-    it('lets letter case differ only for a pattern that says it may', async () => {
-      launchWith(buildPage([resource(APP, 'sessionStorage.accessToken=t')]));
-      const { loadPage } = await openBrowserSession({
-        codePatterns: [
-          { kind: 'any case', source: 'accesstoken', ignoreCase: true },
-          { kind: 'exact case', source: 'accesstoken' },
-        ],
-      });
-
-      await expect(loadPage('https://example.com/')).resolves.toMatchObject({
-        observation: { codeSightings: [{ kind: 'any case', excerpt: 'accessToken' }] },
-      });
-    });
-
-    it('records unsafe code in the page’s own HTML, with no script address', async () => {
-      unseen.source = '<a href="#" onclick="document.write(location.href)">';
-      launchWith();
-      const { loadPage } = await openBrowserSession({ codePatterns });
-
-      await expect(loadPage('https://example.com/')).resolves.toMatchObject({
-        observation: {
-          codeSightings: [{ kind: 'address-into-page', excerpt: 'document.write(location.href', scriptAddress: null }],
-        },
-      });
-    });
-
-    it('lists unsafe code from script files and from the page together', async () => {
-      unseen.source = '<a href="#" onclick="document.write(location.href)">';
-      launchWith(buildPage([resource(APP, SHARE_LINK)]));
-      const { loadPage } = await openBrowserSession({ codePatterns });
-
-      await expect(loadPage('https://example.com/')).resolves.toMatchObject({
-        observation: { codeSightings: [{ scriptAddress: APP }, { scriptAddress: null }] },
-      });
-    });
-
-    it('looks inside scripts when given only code patterns', async () => {
-      const { page } = launchWith(buildPage([resource(APP, 'var a=1;')]));
-      const { loadPage } = await openBrowserSession({ codePatterns });
-
-      await loadPage('https://example.com/');
-
-      expect(responseListeners(page)).toBe(1);
-    });
-
-    it('reads the page’s own HTML when given only code patterns', async () => {
-      const { page } = launchWith();
-      const { loadPage } = await openBrowserSession({ codePatterns });
-
-      await loadPage('https://example.com/');
-
-      expect(page.evaluate).toHaveBeenCalledWith(readUnseenSource, 5_000_000);
-    });
 
     it('records no unsafe code for a script it could not look inside', async () => {
       launchWith(buildPage([resource(APP, new Error('No resource with given identifier found'))]));
@@ -717,15 +439,6 @@ describe('openBrowserSession', () => {
 
       await expect(loadPage('https://example.com/')).resolves.toMatchObject({
         observation: { codeSightings: [], unexaminedScripts: [APP] },
-      });
-    });
-
-    it('records no unsafe code when it was given no patterns for it', async () => {
-      launchWith(buildPage([resource(APP, SHARE_LINK)]));
-      const { loadPage } = await openBrowserSession({ contentPatterns: ['x(1)'] });
-
-      await expect(loadPage('https://example.com/')).resolves.toMatchObject({
-        observation: { codeSightings: [] },
       });
     });
   });
