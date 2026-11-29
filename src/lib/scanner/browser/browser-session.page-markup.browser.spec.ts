@@ -18,11 +18,10 @@ describe('openBrowserSession, loading a real page', () => {
   let target: FixtureTarget;
   let session: BrowserSession;
 
-  const at = (path: string): string => `${target.origin}${path}`;
-
   beforeAll(async () => {
-    target = await startFixtureTarget();
+    // The browser first: where it is not installed nothing else is started, and nothing is left open.
     session = await openInstalledBrowser();
+    target = await startFixtureTarget();
 
     target.serve(
       '/forms',
@@ -56,82 +55,81 @@ describe('openBrowserSession, loading a real page', () => {
     );
     target.serve('/shop', page('<p>Welcome to the shop</p><p hidden>Staff only</p>'));
     target.serve('/long', page('x'.repeat(150_000)));
+
+    return async (): Promise<void> => {
+      await Promise.all([session.close(), target.close()]);
+    };
   });
 
-  afterAll(async () => {
-    await session.close();
-    await target.close();
-  });
-
-  describe('recording what the remaining Checks need', () => {
+  describe('recording what the Checks read from a page’s markup', () => {
     it('records where each form submits to, even when a field named action hides the property', async () => {
-      await expect(session.loadPage(at('/forms'))).resolves.toMatchObject({
-        observation: { formActions: ['http://elsewhere.invalid/login', at('/search')] },
+      await expect(session.loadPage(target.at('/forms'))).resolves.toMatchObject({
+        observation: { formActions: ['http://elsewhere.invalid/login', target.at('/search')] },
       });
     });
 
     it('records the page’s own address for a form with no action, which is where it submits', async () => {
-      await expect(session.loadPage(at('/form-without-action'))).resolves.toMatchObject({
-        observation: { formActions: [at('/form-without-action')] },
+      await expect(session.loadPage(target.at('/form-without-action'))).resolves.toMatchObject({
+        observation: { formActions: [target.at('/form-without-action')] },
       });
     });
 
     it('leaves out a form whose action is not an address', async () => {
-      await expect(session.loadPage(at('/form-with-no-address'))).resolves.toMatchObject({
-        observation: { formActions: [at('/search')] },
+      await expect(session.loadPage(target.at('/form-with-no-address'))).resolves.toMatchObject({
+        observation: { formActions: [target.at('/search')] },
       });
     });
 
     it('records where a form that asks for a password and for GET submits to, and no other form', async () => {
-      await expect(session.loadPage(at('/sign-in-by-get'))).resolves.toMatchObject({
-        observation: { passwordFormsUsingGet: [at('/login')] },
+      await expect(session.loadPage(target.at('/sign-in-by-get'))).resolves.toMatchObject({
+        observation: { passwordFormsUsingGet: [target.at('/login')] },
       });
     });
 
     it('records none for a page whose password forms ask for POST or name no method', async () => {
-      await expect(session.loadPage(at('/sign-in-by-post'))).resolves.toMatchObject({
+      await expect(session.loadPage(target.at('/sign-in-by-post'))).resolves.toMatchObject({
         observation: { passwordFormsUsingGet: [] },
       });
     });
 
     it('takes a form to ask for GET, and a field to hold a password, in any letter case', async () => {
-      await expect(session.loadPage(at('/sign-in-shouted'))).resolves.toMatchObject({
-        observation: { passwordFormsUsingGet: [at('/login')] },
+      await expect(session.loadPage(target.at('/sign-in-shouted'))).resolves.toMatchObject({
+        observation: { passwordFormsUsingGet: [target.at('/login')] },
       });
     });
 
     it('records whether the page has a password field', async () => {
-      await expect(session.loadPage(at('/sign-in-by-post'))).resolves.toMatchObject({
+      await expect(session.loadPage(target.at('/sign-in-by-post'))).resolves.toMatchObject({
         observation: { hasPasswordField: true },
       });
     });
 
     it('records that a page has no password field', async () => {
-      await expect(session.loadPage(at('/forms'))).resolves.toMatchObject({
+      await expect(session.loadPage(target.at('/forms'))).resolves.toMatchObject({
         observation: { hasPasswordField: false },
       });
     });
 
     it('records the scripts that carry no integrity attribute, and not one that does', async () => {
-      await expect(session.loadPage(at('/scripts'))).resolves.toMatchObject({
-        observation: { scriptsLackingIntegrity: [at('/plain.js')] },
+      await expect(session.loadPage(target.at('/scripts'))).resolves.toMatchObject({
+        observation: { scriptsLackingIntegrity: [target.at('/plain.js')] },
       });
     });
 
     it('records the text a visitor sees, not text the page hides', async () => {
-      await expect(session.loadPage(at('/shop'))).resolves.toMatchObject({
+      await expect(session.loadPage(target.at('/shop'))).resolves.toMatchObject({
         observation: { visibleText: 'Welcome to the shop' },
       });
     });
 
     it('cuts the text a visitor sees off at 100,000 characters', async () => {
-      await expect(session.loadPage(at('/long'))).resolves.toMatchObject({
+      await expect(session.loadPage(target.at('/long'))).resolves.toMatchObject({
         observation: { visibleText: 'x'.repeat(100_000) },
       });
     });
 
     it('leaves the plain-HTTP question unanswered on the Observation, for the scan to fill in', async () => {
-      await expect(session.loadPage(at('/shop'))).resolves.toMatchObject({
+      await expect(session.loadPage(target.at('/shop'))).resolves.toMatchObject({
         observation: { plainHttp: 'not-checked' },
       });
     });

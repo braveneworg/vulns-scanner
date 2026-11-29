@@ -3,7 +3,7 @@ import {
   NOT_ADDRESS_INTO_PAGE,
   NOT_STORED_CREDENTIALS,
   STORED_CREDENTIAL_SAMPLES,
-} from '@/lib/scanner/test-utils/code-samples';
+} from '@/lib/scanner/test-utils/pattern-samples';
 import type { CodePattern } from '@/lib/scanner/types/CodePattern';
 
 import { ADDRESS_INTO_PAGE, CODE_PATTERNS, STORED_CREDENTIAL } from './code-patterns';

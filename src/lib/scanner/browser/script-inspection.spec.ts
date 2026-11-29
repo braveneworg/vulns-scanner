@@ -1,6 +1,9 @@
 import { runInNewContext } from 'node:vm';
 
-import { inspectScript } from './script-inspection';
+import { AWS_KEY, FAKE_KEY, JQUERY_BANNER, WRITES_ADDRESS } from '@/lib/scanner/test-utils/inspection-fixture';
+import type { CodePattern } from '@/lib/scanner/types/CodePattern';
+
+import { inspectScript, type ScriptFindings } from './script-inspection';
 
 /**
  * `inspectScript` runs inside a page of the browser during a scan. Here it is
@@ -11,21 +14,16 @@ import { inspectScript } from './script-inspection';
 
 const NOTHING_TO_FIND = { contentPatterns: [], secretPatterns: [], codePatterns: [] };
 
-// Assembled at run time so that no credential-shaped text sits in this file.
-const fakeKey = ['AK', 'IA', 'Z'.repeat(16)].join('');
-const AWS_KEY = { kind: 'AWS access key', source: 'AKIA[0-9A-Z]{16}' };
-const BANNER = String.raw`/\*! jQuery v([0-9][0-9.a-z_\-]+)`;
-const WRITES_ADDRESS = { kind: 'address-into-page', source: String.raw`document\.write\([^;]{0,80}?location\.href` };
 const SHARE_LINK = `var a=1;document.write("<a href='"+location.href+"'>Share</a>");`;
 
 describe('inspectScript', () => {
   describe('looking for bundled libraries', () => {
-    const inspect = (text: string, contentPatterns: string[] = [BANNER]) =>
+    const inspect = (text: string, contentPatterns: string[] = [JQUERY_BANNER]): ScriptFindings['hits'] =>
       inspectScript({ ...NOTHING_TO_FIND, text, contentPatterns }).hits;
 
     it('records which pattern matched and the version it captured', () => {
       expect(inspect('var a=1;/*! jQuery v3.6.0 | (c) OpenJS */var b=2;')).toEqual([
-        { pattern: BANNER, version: '3.6.0' },
+        { pattern: JQUERY_BANNER, version: '3.6.0' },
       ]);
     });
 
@@ -34,7 +32,9 @@ describe('inspectScript', () => {
     });
 
     it('skips a pattern that does not compile, and goes on to the next', () => {
-      expect(inspect('/*! jQuery v3.6.0 */', ['(unclosed', BANNER])).toEqual([{ pattern: BANNER, version: '3.6.0' }]);
+      expect(inspect('/*! jQuery v3.6.0 */', ['(unclosed', JQUERY_BANNER])).toEqual([
+        { pattern: JQUERY_BANNER, version: '3.6.0' },
+      ]);
     });
 
     it('records nothing for a pattern that matches without capturing a version', () => {
@@ -42,24 +42,26 @@ describe('inspectScript', () => {
     });
 
     it('truncates an overlong captured version', () => {
-      expect(inspect(`/*! jQuery v${'9'.repeat(500)} */`)).toEqual([{ pattern: BANNER, version: '9'.repeat(64) }]);
+      expect(inspect(`/*! jQuery v${'9'.repeat(500)} */`)).toEqual([
+        { pattern: JQUERY_BANNER, version: '9'.repeat(64) },
+      ]);
     });
   });
 
   describe('looking for secrets', () => {
-    const inspect = (text: string) =>
+    const inspect = (text: string): ScriptFindings =>
       inspectScript({ ...NOTHING_TO_FIND, text, secretPatterns: [{ kind: 'Broken', source: '(unclosed' }, AWS_KEY] });
 
     it('records a secret by kind and masked beginning only', () => {
-      expect(inspect(`var config={key:"${fakeKey}"};`).secrets).toEqual([{ kind: 'AWS access key', masked: 'AKIA…' }]);
+      expect(inspect(`var config={key:"${FAKE_KEY}"};`).secrets).toEqual([{ kind: 'AWS access key', masked: 'AKIA…' }]);
     });
 
     it('never hands back the secret itself', () => {
-      expect(JSON.stringify(inspect(`var config={key:"${fakeKey}"};`))).not.toContain(fakeKey);
+      expect(JSON.stringify(inspect(`var config={key:"${FAKE_KEY}"};`))).not.toContain(FAKE_KEY);
     });
 
     it('records a secret once, however often it appears', () => {
-      expect(inspect(`a="${fakeKey}";b="${fakeKey}";`).secrets).toHaveLength(1);
+      expect(inspect(`a="${FAKE_KEY}";b="${FAKE_KEY}";`).secrets).toHaveLength(1);
     });
 
     it('records none in text that holds none', () => {
@@ -68,8 +70,10 @@ describe('inspectScript', () => {
   });
 
   describe('looking for unsafe code', () => {
-    const inspect = (text: string, codePatterns = [{ kind: 'broken', source: '(unclosed' }, WRITES_ADDRESS]) =>
-      inspectScript({ ...NOTHING_TO_FIND, text, codePatterns }).code;
+    const inspect = (
+      text: string,
+      codePatterns: CodePattern[] = [{ kind: 'broken', source: '(unclosed' }, WRITES_ADDRESS]
+    ): ScriptFindings['code'] => inspectScript({ ...NOTHING_TO_FIND, text, codePatterns }).code;
 
     it('records unsafe code by kind and the code that matched', () => {
       expect(inspect(SHARE_LINK)).toEqual([
@@ -126,8 +130,8 @@ describe('inspectScript', () => {
   it('still works when rebuilt from its own text, as the browser rebuilds it', () => {
     const rebuilt = runInNewContext(`(${inspectScript.toString()})`) as typeof inspectScript;
 
-    expect(rebuilt({ ...NOTHING_TO_FIND, text: '/*! jQuery v3.6.0 */', contentPatterns: [BANNER] }).hits).toEqual([
-      { pattern: BANNER, version: '3.6.0' },
-    ]);
+    expect(
+      rebuilt({ ...NOTHING_TO_FIND, text: '/*! jQuery v3.6.0 */', contentPatterns: [JQUERY_BANNER] }).hits
+    ).toEqual([{ pattern: JQUERY_BANNER, version: '3.6.0' }]);
   });
 });

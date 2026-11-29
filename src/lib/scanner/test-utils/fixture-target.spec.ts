@@ -1,4 +1,12 @@
-import { type FixtureTarget, page, redirectTo, script, startFixtureTarget } from './fixture-target';
+import {
+  type FixtureTarget,
+  HANG_UP,
+  page,
+  redirectTo,
+  script,
+  startFixtureTarget,
+  withHeaders,
+} from './fixture-target';
 
 describe('startFixtureTarget', () => {
   let target: FixtureTarget;
@@ -13,6 +21,35 @@ describe('startFixtureTarget', () => {
 
   it('listens on this computer only, never on an address another machine can reach', () => {
     expect(target.origin).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+  });
+
+  it('gives the whole address of a path on it', () => {
+    expect(target.at('/shop?page=2')).toBe(`${target.origin}/shop?page=2`);
+  });
+
+  it('adds headers to an answer and keeps the ones it had', async () => {
+    target.serve('/tagged', withHeaders(page(''), { 'x-served-by': 'the fixture' }));
+
+    const { headers } = await fetch(target.at('/tagged'));
+
+    expect([headers.get('content-type'), headers.get('x-served-by')]).toEqual([
+      'text/html; charset=utf-8',
+      'the fixture',
+    ]);
+  });
+
+  it('hangs up without answering on a path told to', async () => {
+    target.serve('/hangs-up', HANG_UP);
+
+    await expect(fetch(target.at('/hangs-up'))).rejects.toThrow('fetch failed');
+  });
+
+  it('still keeps the request it hung up on', async () => {
+    target.serve('/hung-up-on', HANG_UP);
+
+    await fetch(target.at('/hung-up-on')).catch(() => null);
+
+    expect(target.requestsFor('/hung-up-on')).toHaveLength(1);
   });
 
   it('answers a path with the page it was told to serve there', async () => {

@@ -1,14 +1,16 @@
 import { ADDRESS_INTO_PAGE, CODE_PATTERNS, STORED_CREDENTIAL } from '@/lib/scanner/checks/code-patterns';
 import { SECRET_PATTERNS } from '@/lib/scanner/checks/secret-patterns';
+import { type FixtureTarget, page, script, startFixtureTarget } from '@/lib/scanner/test-utils/fixture-target';
+import { openInstalledBrowser } from '@/lib/scanner/test-utils/installed-browser';
 import {
   ADDRESS_INTO_PAGE_SAMPLES,
   NOT_ADDRESS_INTO_PAGE,
+  NOT_SECRETS,
   NOT_STORED_CREDENTIALS,
+  type PatternSamples,
+  SECRET_SAMPLES,
   STORED_CREDENTIAL_SAMPLES,
-} from '@/lib/scanner/test-utils/code-samples';
-import { type FixtureTarget, page, script, startFixtureTarget } from '@/lib/scanner/test-utils/fixture-target';
-import { openInstalledBrowser } from '@/lib/scanner/test-utils/installed-browser';
-import { NOT_SECRETS, SECRET_SAMPLES } from '@/lib/scanner/test-utils/secret-samples';
+} from '@/lib/scanner/test-utils/pattern-samples';
 import type { Observation } from '@/lib/scanner/types/Observation';
 
 import type { BrowserSession } from './browser-session';
@@ -22,7 +24,6 @@ import type { BrowserSession } from './browser-session';
  * looked inside by the real browser, which must recognise exactly the same.
  */
 
-type Samples = readonly (readonly [label: string, text: string])[];
 type Sighting = Pick<Observation['codeSightings'][number], 'kind' | 'scriptAddress'>;
 
 describe('the patterns a scan ships with, in the scan’s own browser', () => {
@@ -30,7 +31,7 @@ describe('the patterns a scan ships with, in the scan’s own browser', () => {
   let session: BrowserSession;
 
   /** Serves each sample as a script file of its own, on one page, and has the browser load it. */
-  const observe = async (name: string, samples: Samples): Promise<Observation> => {
+  const observe = async (name: string, samples: PatternSamples): Promise<Observation> => {
     const paths = samples.map((_sample, index) => `/${name}-${index}.js`);
 
     samples.forEach(([, text], index) => {
@@ -38,7 +39,7 @@ describe('the patterns a scan ships with, in the scan’s own browser', () => {
     });
     target.serve(`/${name}`, page(paths.map((path) => `<script src="${path}"></script>`).join('')));
 
-    const load = await session.loadPage(`${target.origin}/${name}`);
+    const load = await session.loadPage(target.at(`/${name}`));
 
     if (load.kind !== 'loaded') {
       throw new Error(`The fixture page did not load: ${load.reason}`);
@@ -48,34 +49,36 @@ describe('the patterns a scan ships with, in the scan’s own browser', () => {
   };
 
   /** Each sample's label with the kinds the browser sighted in its script file, each kind once. */
-  const kindsBySample = (name: string, samples: Samples, sightings: Sighting[]): [string, string[]][] =>
+  const kindsBySample = (name: string, samples: PatternSamples, sightings: Sighting[]): [string, string[]][] =>
     samples.map(([label], index) => [
       label,
       [
         ...new Set(
           sightings
-            .filter(({ scriptAddress }) => scriptAddress === `${target.origin}/${name}-${index}.js`)
+            .filter(({ scriptAddress }) => scriptAddress === target.at(`/${name}-${index}.js`))
             .map(({ kind }) => kind)
         ),
       ],
     ]);
 
-  const expecting = (samples: Samples, kinds: (label: string) => string[]): [string, string[]][] =>
+  const expecting = (samples: PatternSamples, kinds: (label: string) => string[]): [string, string[]][] =>
     samples.map(([label]) => [label, kinds(label)]);
 
   beforeAll(async () => {
-    [target, session] = await Promise.all([
-      startFixtureTarget(),
-      openInstalledBrowser({ secretPatterns: [...SECRET_PATTERNS], codePatterns: [...CODE_PATTERNS] }),
-    ]);
-  });
+    // The browser first: where it is not installed nothing else is started, and nothing is left open.
+    session = await openInstalledBrowser({ secretPatterns: [...SECRET_PATTERNS], codePatterns: [...CODE_PATTERNS] });
+    target = await startFixtureTarget();
 
-  afterAll(async () => {
-    await Promise.all([session.close(), target.close()]);
+    return async (): Promise<void> => {
+      await Promise.all([session.close(), target.close()]);
+    };
   });
 
   it('recognises every sample of a secret as its kind', async () => {
-    const samples: Samples = SECRET_SAMPLES.map(([kind, secret]) => [kind, `var config = { value: "${secret}" };`]);
+    const samples: PatternSamples = SECRET_SAMPLES.map(([kind, secret]) => [
+      kind,
+      `var config = { value: "${secret}" };`,
+    ]);
     const { secretSightings } = await observe('secret', samples);
 
     expect(kindsBySample('secret', samples, secretSightings)).toEqual(expecting(samples, (kind) => [kind]));

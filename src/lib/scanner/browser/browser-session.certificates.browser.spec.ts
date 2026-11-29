@@ -1,3 +1,4 @@
+import { BRANDED_AS_CHROME, SENT_AS_CHROME } from '@/lib/scanner/test-utils/browser-identity-fixture';
 import {
   createUntrustedCertificate,
   type FixtureRequest,
@@ -7,6 +8,7 @@ import {
   redirectTo,
   script,
   startFixtureTarget,
+  withHeaders,
 } from '@/lib/scanner/test-utils/fixture-target';
 import { openInstalledBrowser } from '@/lib/scanner/test-utils/installed-browser';
 
@@ -25,10 +27,8 @@ const PROBLEM = 'The certificate was not issued by an authority browsers trust (
 /** A page that shows the cookies the browser sent for it, and sets one of its own. */
 const showCookies =
   (setCookie: string) =>
-  ({ headers }: FixtureRequest): FixtureResponse => ({
-    ...page(`<p>cookies: ${headers.cookie}</p>`),
-    headers: { 'content-type': 'text/html; charset=utf-8', 'set-cookie': setCookie },
-  });
+  ({ headers }: FixtureRequest): FixtureResponse =>
+    withHeaders(page(`<p>cookies: ${headers.cookie}</p>`), { 'set-cookie': setCookie });
 
 describe('openBrowserSession, loading a real page with a certificate problem', () => {
   let plain: FixtureTarget;
@@ -51,8 +51,8 @@ describe('openBrowserSession, loading a real page with a certificate problem', (
     untrusted.serve('/legacy', page('<p>Legacy</p>'));
     untrusted.serve('/landing', page('<p>Landing</p>'));
     untrusted.serve('/landing-once', page('<p>Landing</p>'));
-    untrusted.serve('/out', redirectTo(`${plain.origin}/home`));
-    untrusted.serve('/cookies', showCookies('seen=untrusted; Path=/'));
+    untrusted.serve('/out', redirectTo(plain.at('/home')));
+    untrusted.serve('/cookies', showCookies('seen=untrusted; Path=/cookies'));
     untrusted.serve('/robots.txt', {
       status: 200,
       headers: { 'content-type': 'text/plain' },
@@ -60,130 +60,126 @@ describe('openBrowserSession, loading a real page with a certificate problem', (
     });
 
     plain.serve('/home', page('<p>Home</p>'));
-    plain.serve('/go', redirectTo(`${untrusted.origin}/landing`));
-    plain.serve('/go-once', redirectTo(`${untrusted.origin}/landing-once`));
-    plain.serve('/cookies', showCookies('sid=plain; Path=/'));
-    plain.serve('/borrows-a-script', page(`<p>Borrower</p><script src="${alsoUntrusted.origin}/mark.js"></script>`));
+    plain.serve('/go', redirectTo(untrusted.at('/landing')));
+    plain.serve('/go-once', redirectTo(untrusted.at('/landing-once')));
+    plain.serve('/cookies', showCookies('sid=plain; Path=/cookies'));
+    plain.serve('/borrows-a-script', page(`<p>Borrower</p><script src="${alsoUntrusted.at('/mark.js')}"></script>`));
 
     alsoUntrusted.serve('/mark.js', script('document.body.append("marked by a script");'));
-  });
 
-  afterAll(async () => {
-    await Promise.all([plain.close(), untrusted.close(), alsoUntrusted.close()]);
+    return async (): Promise<void> => {
+      await Promise.all([plain.close(), untrusted.close(), alsoUntrusted.close()]);
+    };
   });
 
   // What a session distrusts lasts as long as the session, so each spec gets its own.
   beforeEach(async () => {
     session = await openInstalledBrowser();
-  });
 
-  afterEach(async () => {
-    await session.close();
+    return (): Promise<void> => session.close();
   });
 
   it('continues past it and records the problem on the Observation', async () => {
-    await expect(session.loadPage(`${untrusted.origin}/`)).resolves.toMatchObject({
+    await expect(session.loadPage(untrusted.at('/'))).resolves.toMatchObject({
       kind: 'loaded',
-      observation: { pageAddress: `${untrusted.origin}/`, certificateProblem: PROBLEM, visibleText: 'Home' },
+      observation: { pageAddress: untrusted.at('/'), certificateProblem: PROBLEM, visibleText: 'Home' },
     });
   });
 
   it('presents the page it loads past the problem as Chrome too', async () => {
-    await session.loadPage(`${untrusted.origin}/presented`);
+    await session.loadPage(untrusted.at('/presented'));
 
     // Only this spec asks for the page, and only the load past the problem reaches the Target.
     expect(untrusted.requestsFor('/presented').map(({ headers }) => headers['sec-ch-ua'])).toEqual([
-      expect.stringMatching(/^(?!.*Headless).*"Google Chrome";v="\d+"/),
+      expect.stringMatching(BRANDED_AS_CHROME),
     ]);
   });
 
   it('makes the requests it sends outside a page to that Target as Chrome too', async () => {
-    await session.loadPage(`${untrusted.origin}/`);
+    await session.loadPage(untrusted.at('/'));
     await session.readRobotsFile(untrusted.origin);
 
-    expect(untrusted.requestsFor('/robots.txt').at(-1)?.headers['user-agent']).toMatch(
-      /^(?!.*Headless).* Chrome\/\d+\.0\.0\.0 /
-    );
+    expect(untrusted.requestsFor('/robots.txt').at(-1)?.headers['user-agent']).toMatch(SENT_AS_CHROME);
   });
 
   it('records the problem on later pages of the same origin too', async () => {
-    await session.loadPage(`${untrusted.origin}/`);
+    await session.loadPage(untrusted.at('/'));
 
-    await expect(session.loadPage(`${untrusted.origin}/about`)).resolves.toMatchObject({
-      observation: { pageAddress: `${untrusted.origin}/about`, certificateProblem: PROBLEM },
+    await expect(session.loadPage(untrusted.at('/about'))).resolves.toMatchObject({
+      observation: { pageAddress: untrusted.at('/about'), certificateProblem: PROBLEM },
     });
   });
 
   it('does not blame a page of another origin for it', async () => {
-    await session.loadPage(`${untrusted.origin}/`);
+    await session.loadPage(untrusted.at('/'));
 
-    await expect(session.loadPage(`${plain.origin}/home`)).resolves.toMatchObject({
+    await expect(session.loadPage(plain.at('/home'))).resolves.toMatchObject({
       observation: { certificateProblem: null },
     });
   });
 
   it('pins the problem to the origin whose certificate failed, not to where the page ended up', async () => {
-    await expect(session.loadPage(`${untrusted.origin}/out`)).resolves.toMatchObject({
-      observation: { pageAddress: `${plain.origin}/home`, certificateProblem: null },
+    await expect(session.loadPage(untrusted.at('/out'))).resolves.toMatchObject({
+      observation: { pageAddress: plain.at('/home'), certificateProblem: null },
     });
   });
 
   it('records the problem on a page that does end up on the origin whose certificate failed', async () => {
-    await session.loadPage(`${untrusted.origin}/out`);
+    await session.loadPage(untrusted.at('/out'));
 
-    await expect(session.loadPage(`${untrusted.origin}/legacy`)).resolves.toMatchObject({
+    await expect(session.loadPage(untrusted.at('/legacy'))).resolves.toMatchObject({
       observation: { certificateProblem: PROBLEM },
     });
   });
 
   it('finds the failed certificate behind a redirect, and continues from there as a visitor would', async () => {
-    await expect(session.loadPage(`${plain.origin}/go`)).resolves.toMatchObject({
+    await expect(session.loadPage(plain.at('/go'))).resolves.toMatchObject({
       kind: 'loaded',
-      observation: { pageAddress: `${untrusted.origin}/landing`, certificateProblem: PROBLEM },
+      observation: { pageAddress: untrusted.at('/landing'), certificateProblem: PROBLEM },
     });
   });
 
   it('does not ask again for the page that sent it there', async () => {
-    await session.loadPage(`${plain.origin}/go-once`);
+    await session.loadPage(plain.at('/go-once'));
 
     expect(plain.requestsFor('/go-once')).toHaveLength(1);
   });
 
   it('goes on validating certificates for every other origin', async () => {
-    await session.loadPage(`${untrusted.origin}/`);
+    await session.loadPage(untrusted.at('/'));
 
     // The borrowed script comes from an origin this scan never went past the certificate of.
-    await expect(session.loadPage(`${plain.origin}/borrows-a-script`)).resolves.toMatchObject({
+    await expect(session.loadPage(plain.at('/borrows-a-script'))).resolves.toMatchObject({
       observation: { visibleText: 'Borrower' },
     });
   });
 
   it('carries the visitor’s cookies along when it continues past the problem', async () => {
-    await session.loadPage(`${plain.origin}/cookies`);
+    await session.loadPage(plain.at('/cookies'));
 
-    await expect(session.loadPage(`${untrusted.origin}/cookies`)).resolves.toMatchObject({
+    await expect(session.loadPage(untrusted.at('/cookies'))).resolves.toMatchObject({
       observation: { visibleText: 'cookies: sid=plain' },
     });
   });
 
   it('carries the cookies set past the problem back to the pages of other origins', async () => {
-    await session.loadPage(`${untrusted.origin}/cookies`);
+    await session.loadPage(untrusted.at('/cookies'));
 
-    await expect(session.loadPage(`${plain.origin}/cookies`)).resolves.toMatchObject({
+    await expect(session.loadPage(plain.at('/cookies'))).resolves.toMatchObject({
       observation: { visibleText: 'cookies: seen=untrusted' },
     });
   });
 
   it('keeps those cookies from one page of the distrusted origin to the next', async () => {
-    await session.loadPage(`${untrusted.origin}/cookies`);
+    await session.loadPage(untrusted.at('/cookies'));
 
-    await expect(session.loadPage(`${untrusted.origin}/cookies`)).resolves.toMatchObject({
+    await expect(session.loadPage(untrusted.at('/cookies'))).resolves.toMatchObject({
       observation: { visibleText: 'cookies: seen=untrusted' },
     });
   });
 
   it('reads robots.txt of a distrusted Target once it has continued past its certificate', async () => {
-    await session.loadPage(`${untrusted.origin}/`);
+    await session.loadPage(untrusted.at('/'));
 
     await expect(session.readRobotsFile(untrusted.origin)).resolves.toEqual({
       status: 'found',

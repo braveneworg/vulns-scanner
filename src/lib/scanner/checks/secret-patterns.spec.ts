@@ -1,4 +1,4 @@
-import { NOT_SECRETS, SECRET_SAMPLES } from '@/lib/scanner/test-utils/secret-samples';
+import { NOT_SECRETS, SECRET_SAMPLES } from '@/lib/scanner/test-utils/pattern-samples';
 
 import { SECRET_PATTERNS } from './secret-patterns';
 

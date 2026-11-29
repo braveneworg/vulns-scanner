@@ -25,12 +25,17 @@ export interface FixtureRequest {
   headers: IncomingHttpHeaders;
 }
 
-/** What a path answers: always the same, or according to the request. */
-export type FixtureAnswer = FixtureResponse | ((request: FixtureRequest) => FixtureResponse);
+/** Told to a path in place of a response: the connection is closed without an answer. */
+export const HANG_UP = 'hang-up';
+
+/** What a path answers: always the same, according to the request, or not at all. */
+export type FixtureAnswer = FixtureResponse | typeof HANG_UP | ((request: FixtureRequest) => FixtureResponse);
 
 export interface FixtureTarget {
   /** Scheme, host and port, with no trailing slash. */
   origin: string;
+  /** The whole address of a path on this Target. */
+  at: (path: string) => string;
   serve: (path: string, answer: FixtureAnswer) => void;
   /** Every request received for a path so far, oldest first. */
   requestsFor: (path: string) => FixtureRequest[];
@@ -62,6 +67,12 @@ export const redirectTo = (address: string): FixtureResponse => ({
   status: 302,
   headers: { location: address },
   body: '',
+});
+
+/** The same answer with more headers, for a cookie or a caching rule on top of what a builder sets. */
+export const withHeaders = (response: FixtureResponse, headers: Record<string, string>): FixtureResponse => ({
+  ...response,
+  headers: { ...response.headers, ...headers },
 });
 
 /**
@@ -106,12 +117,20 @@ export const startFixtureTarget = async (certificate?: FixtureCertificate): Prom
   const answers = new Map<string, FixtureAnswer>();
   const requests: FixtureRequest[] = [];
 
-  const answer = ({ url, headers }: IncomingMessage, response: ServerResponse): void => {
+  const answer = ({ url, headers, socket }: IncomingMessage, response: ServerResponse): void => {
     const request: FixtureRequest = { path: String(url), headers };
     const chosen = answers.get(request.path) ?? NOT_FOUND;
-    const { status, headers: responseHeaders, body } = typeof chosen === 'function' ? chosen(request) : chosen;
 
     requests.push(request);
+
+    if (chosen === HANG_UP) {
+      socket.destroy();
+
+      return;
+    }
+
+    const { status, headers: responseHeaders, body } = typeof chosen === 'function' ? chosen(request) : chosen;
+
     response.writeHead(status, responseHeaders).end(body);
   };
 
@@ -122,9 +141,11 @@ export const startFixtureTarget = async (certificate?: FixtureCertificate): Prom
   await listening.promise;
 
   const { port } = server.address() as AddressInfo;
+  const origin = `${certificate === undefined ? 'http' : 'https'}://${LOOPBACK}:${port}`;
 
   return {
-    origin: `${certificate === undefined ? 'http' : 'https'}://${LOOPBACK}:${port}`,
+    origin,
+    at: (path) => `${origin}${path}`,
     serve: (path, chosen) => {
       answers.set(path, chosen);
     },

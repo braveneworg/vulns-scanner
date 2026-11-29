@@ -1,6 +1,7 @@
 import { chromium } from 'playwright-core';
 
 import { CHROME_IDENTITY } from '@/lib/scanner/test-utils/browser-identity-fixture';
+import { AWS_KEY, FAKE_KEY, JQUERY_BANNER, WRITES_ADDRESS } from '@/lib/scanner/test-utils/inspection-fixture';
 
 import type * as BrowserIdentity from './browser-identity';
 import { navigationHeaders, presentAsChrome, readChromeIdentity } from './browser-identity';
@@ -260,10 +261,9 @@ describe('openBrowserSession', () => {
   });
 
   describe('looking inside script files for bundled libraries', () => {
-    const BANNER = String.raw`/\*! jQuery v([0-9][0-9.a-z_\-]+)`;
     const APP = 'https://www.example.com/app.3f9c.js';
     const bundle = resource(APP, 'var a=1;/*! jQuery v3.6.0 | (c) OpenJS */var b=2;');
-    const open = () => openBrowserSession({ contentPatterns: [BANNER, '(unclosed', 'never-matches-(x)'] });
+    const open = () => openBrowserSession({ contentPatterns: [JQUERY_BANNER, '(unclosed', 'never-matches-(x)'] });
 
     afterEach(() => {
       vi.useRealTimers();
@@ -340,16 +340,11 @@ describe('openBrowserSession', () => {
   });
 
   describe('looking inside served code for secrets', () => {
-    // Assembled at run time so that no credential-shaped text sits in this file.
-    const fakeKey = ['AK', 'IA', 'Z'.repeat(16)].join('');
-    const secretPatterns = [
-      { kind: 'AWS access key', source: 'AKIA[0-9A-Z]{16}' },
-      { kind: 'Broken', source: '(unclosed' },
-    ];
+    const secretPatterns = [AWS_KEY, { kind: 'Broken', source: '(unclosed' }];
 
     describe('in the page’s own HTML', () => {
       it('does not read the page’s own HTML at all when given neither secret nor code patterns', async () => {
-        unseen.source = `<script>k="${fakeKey}"`;
+        unseen.source = `<script>k="${FAKE_KEY}"`;
         const { page } = launchWith();
         const { loadPage } = await openBrowserSession({ contentPatterns: ['x(1)'] });
 
@@ -369,7 +364,7 @@ describe('openBrowserSession', () => {
       });
 
       it('says so when the matching fails inside the browser', async () => {
-        unseen.source = `<script>k="${fakeKey}"`;
+        unseen.source = `<script>k="${FAKE_KEY}"`;
         const page = buildPage();
 
         page.evaluate.mockImplementation((source: unknown) =>
@@ -387,10 +382,6 @@ describe('openBrowserSession', () => {
 
   describe('looking inside served code for unsafe code', () => {
     const APP = 'https://www.example.com/app.3f9c.js';
-    const WRITES_ADDRESS = {
-      kind: 'address-into-page',
-      source: String.raw`document\.write\([^;]{0,80}?location\.href`,
-    };
     const codePatterns = [WRITES_ADDRESS, { kind: 'broken', source: '(unclosed' }];
 
     it('records no unsafe code for a script it could not look inside', async () => {
@@ -594,15 +585,6 @@ describe('openBrowserSession', () => {
         kind: 'unreachable',
         reason: 'The address did not answer in time.',
       });
-    });
-
-    it('does not try again', async () => {
-      const { page } = launchWith(unansweredPage('ERR_CONNECTION_REFUSED'));
-      const { loadPage } = await openBrowserSession();
-
-      await loadPage('https://example.com/');
-
-      expect(page.goto).toHaveBeenCalledOnce();
     });
 
     it('reports a navigation that produced no response as unreachable', async () => {
