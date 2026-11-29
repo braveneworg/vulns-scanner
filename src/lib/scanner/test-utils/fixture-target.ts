@@ -131,7 +131,8 @@ export const startFixtureTarget = async (certificate?: FixtureCertificate): Prom
 
     const { status, headers: responseHeaders, body } = typeof chosen === 'function' ? chosen(request) : chosen;
 
-    response.writeHead(status, responseHeaders).end(body);
+    // No connection is kept for a later request: see the spec for why.
+    response.writeHead(status, { ...responseHeaders, connection: 'close' }).end(body);
   };
 
   const server = certificate === undefined ? createServer(answer) : createSecureServer(certificate, answer);

@@ -38,6 +38,17 @@ describe('startFixtureTarget', () => {
     ]);
   });
 
+  // A browser sends a request again, once, when a connection it was reusing
+  // dies under it. No connection is reused here, so what a spec counts at the
+  // Target is what the code under test asked for, whichever spec ran before.
+  it('closes the connection after every answer', async () => {
+    target.serve('/one-answer', page(''));
+
+    const { headers } = await fetch(target.at('/one-answer'));
+
+    expect(headers.get('connection')).toBe('close');
+  });
+
   it('hangs up without answering on a path told to', async () => {
     target.serve('/hangs-up', HANG_UP);
 
