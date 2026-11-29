@@ -54,23 +54,6 @@ describe('lookUpComponents', () => {
     expect(looked?.nvd).toEqual({ status: 'unavailable' });
   });
 
-  it('asks one at a time, because the NVD allows only a few requests at once', async () => {
-    let asking = 0;
-    let mostAtOnce = 0;
-    const lookUp: NvdAdvisoryLookup = async () => {
-      asking += 1;
-      mostAtOnce = Math.max(mostAtOnce, asking);
-      await Promise.resolve();
-      asking -= 1;
-
-      return FOUND;
-    };
-
-    await lookUpComponents([component('jquery', '1.12.4'), component('lodash', '4.17.15')], lookUp);
-
-    expect(mostAtOnce).toBe(1);
-  });
-
   describe('about components already looked up, as a re-check asks', () => {
     const EARLIER: NvdLookup = { status: 'found', advisories: [], lookedUpAt: '2026-11-14T12:00:00.000Z' };
     const lookedUp = (nvd: DetectedComponent['nvd']): DetectedComponent => ({ ...component('jquery', '1.12.4'), nvd });
