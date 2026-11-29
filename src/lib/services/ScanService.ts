@@ -40,7 +40,10 @@ export interface RunScanOptions {
   /** Waits between requests so the scan does not hammer the Target. Injected so specs do not wait. */
   pause?: (milliseconds: number) => Promise<void>;
   pageBudget?: number;
-  /** Cancels the scan between pages and between NVD lookups; the scan then rejects with the signal's reason. */
+  /**
+   * Cancels the scan: between pages, and in the middle of an NVD lookup, which is handed this signal. The
+   * scan then rejects with the signal's reason.
+   */
   signal?: AbortSignal;
   onProgress?: (progress: ScanProgress) => void;
   /**
@@ -200,7 +203,7 @@ const crawlFrom = async (
     const blockReason = recordLinkedPage(context, await browser.loadPage(link));
 
     if (blockReason !== null) {
-      // Told to slow down or refused: stop. No retry (ADR 0001).
+      // Told to slow down or refused: stop. A Passive Scan does not ask again a Target that said no.
       return endCrawl(context, 'Blocked', blockReason);
     }
   }
@@ -269,15 +272,6 @@ type Examination = Pick<
   | 'checksPerformed'
 >;
 
-/**
- * Once the scan is cancelled, the lookups still to come are not made: each
- * answers at once that the NVD could not be asked, and the scan then rejects.
- */
-const unlessCancelled =
-  (lookUp: NvdAdvisoryLookup, signal: AbortSignal | undefined): NvdAdvisoryLookup =>
-  (cpeName) =>
-    signal?.aborted === true ? Promise.resolve(LOOKUP_UNAVAILABLE) : lookUp(cpeName);
-
 /** Crawls the Target from its entry page, then runs component detection and the Checks over what was observed. */
 const examineTarget = async (
   scan: ResolvedOptions,
@@ -290,8 +284,8 @@ const examineTarget = async (
   // Asked once, about the Target's front page, and recorded on the entry page. Not knowing is not a Weakness.
   const plainHttp = await scan.browser.checkPlainHttp(target).catch((): PlainHttpBehaviour => 'unknown');
   const crawl = await crawlFrom(startCrawlContext({ ...entryObservation, plainHttp }, robots, scan.entry), scan);
-  // One lookup for both, so every request to the NVD goes through the same rate limit.
-  const lookUp = unlessCancelled(scan.lookupNvdAdvisories, scan.signal);
+  // Cancelling the scan cancels the lookup it is waiting on; the ones after it then answer at once.
+  const lookUp: NvdAdvisoryLookup = (cpeName) => scan.lookupNvdAdvisories(cpeName, { signal: scan.signal });
   const components = await lookUpComponents(detectComponents(crawl.observations, scan.libraries), lookUp);
   const server = await examineServerSoftware(crawl.observations, lookUp);
 

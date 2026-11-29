@@ -2,7 +2,7 @@ import 'server-only';
 
 import { mostSeriousFirst } from '@/lib/scanner/most-serious-first';
 import type { ComponentFinding } from '@/lib/scanner/types/Finding';
-import { LOOKUP_UNAVAILABLE, type NvdAdvisoryLookup, type NvdLookup } from '@/lib/scanner/types/NvdLookup';
+import type { NvdAdvisoryLookup, NvdLookup } from '@/lib/scanner/types/NvdLookup';
 import type { Observation } from '@/lib/scanner/types/Observation';
 import type { ServerSoftwareRecord } from '@/lib/scanner/types/ServerSoftwareRecord';
 
@@ -36,7 +36,7 @@ const toFinding = ({ product, version, sightings }: ServerSoftware, lookup: NvdL
         component: product,
         version,
         severity: mostSerious.severity,
-        // Always Unconfirmed: it rests on what the Target said about itself (ADR 0004).
+        // Always Unconfirmed: it rests on what the Target said about itself, which a Target can misstate.
         confidence: 'Unconfirmed',
         advisories,
         sightings,
@@ -58,8 +58,7 @@ const examineOne = async (software: ServerSoftware, lookUp: NvdAdvisoryLookup): 
     return { record: { product, version, distribution, lookup: 'not-known', lookedUpAt: null }, finding: null };
   }
 
-  // A lookup that fails is a gap in coverage, never a failed scan.
-  const lookup = await lookUp(cpeName).catch(() => LOOKUP_UNAVAILABLE);
+  const lookup = await lookUp(cpeName);
   const finding = toFinding(software, lookup);
 
   return {
@@ -75,9 +74,9 @@ const examineOne = async (software: ServerSoftware, lookUp: NvdAdvisoryLookup): 
 };
 
 /**
- * Reads the server software a Target announced and asks, one product at a
- * time, which Advisories cover each. Lookups run in sequence because the
- * service behind them is rate-limited.
+ * Reads the server software a Target announced and asks which Advisories
+ * cover each product. A lookup never rejects: one that could not be made is
+ * recorded as unavailable.
  */
 export const examineServerSoftware = async (
   observations: Observation[],

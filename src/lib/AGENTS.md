@@ -9,6 +9,11 @@ Read with [`src/AGENTS.md`](../AGENTS.md).
 - `actions/` — Server Actions, `'use server'` at top. Every action validates
   its args with Zod, wraps work in `try`/`catch`, and revalidates as needed.
 - `services/` — business logic; components stay presentation-focused.
+  The NVD lookup (`NvdService`) keeps the NVD's pace for the whole process,
+  never rejects, and stops when its caller's signal is aborted. Call it from
+  anywhere, at any time: never put a pause, a queue or a "one at a time" rule
+  around it, and never catch for it. Callers once did all three, and the pace
+  still leaked between a scan and the re-check after it.
 - `validation/` — Zod schemas for all external input.
 - `repositories/` — everything that reads or writes stored data (here: files
   under `reports/` and `data/advisories/`). Nothing else touches the file

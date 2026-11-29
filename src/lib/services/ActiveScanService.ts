@@ -3,9 +3,8 @@ import 'server-only';
 import { PAGE_BUDGET, type ScanProgress } from './ScanService';
 
 /**
- * The one scan that may run at a time, and the one re-check. The app is local
- * and single-user (ADR 0002), so this is process memory, not a queue or a
- * database.
+ * The one scan that may run at a time. The app runs on its user's own machine
+ * for that user alone, so this is process memory, not a queue or a database.
  *
  * It is kept on `globalThis` because the Server Action that runs a scan and
  * the route handlers that report on and cancel it are bundled separately, and
@@ -29,14 +28,13 @@ interface ActiveScanRecord {
 
 interface ActiveScanStore {
   vulnsScannerActiveScan?: ActiveScanRecord;
-  vulnsScannerRecheckRunning?: true;
 }
 
 const store = globalThis as typeof globalThis & ActiveScanStore;
 
-/** Claims the single scan slot, or returns null when a scan or a re-check is already running. */
+/** Claims the single scan slot, or returns null when a scan is already running. */
 export const beginScan = (enteredAddress: string): ScanHandle | null => {
-  if (store.vulnsScannerActiveScan !== undefined || store.vulnsScannerRecheckRunning !== undefined) {
+  if (store.vulnsScannerActiveScan !== undefined) {
     return null;
   }
 
@@ -74,28 +72,3 @@ export const cancelActiveScan = (): boolean => {
 
   return record !== undefined;
 };
-
-/**
- * A re-check asks the NVD about every component, as a scan does. Each paces
- * its own requests, so two at once would ask faster than the NVD allows, and
- * only one of either may run. A re-check is not a scan, so it is not shown as
- * one in progress.
- */
-
-/** Claims the re-check slot, or returns false when a scan or another re-check is running. */
-export const beginRecheck = (): boolean => {
-  if (store.vulnsScannerActiveScan !== undefined || store.vulnsScannerRecheckRunning !== undefined) {
-    return false;
-  }
-
-  store.vulnsScannerRecheckRunning = true;
-
-  return true;
-};
-
-/** Frees the re-check slot. Called when the re-check has finished, whether or not it succeeded. */
-export const endRecheck = (): void => {
-  delete store.vulnsScannerRecheckRunning;
-};
-
-export const isRechecking = (): boolean => store.vulnsScannerRecheckRunning !== undefined;

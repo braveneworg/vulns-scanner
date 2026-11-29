@@ -1,17 +1,8 @@
-import {
-  beginRecheck,
-  beginScan,
-  cancelActiveScan,
-  endRecheck,
-  endScan,
-  getActiveScan,
-  isRechecking,
-} from './ActiveScanService';
+import { beginScan, cancelActiveScan, endScan, getActiveScan } from './ActiveScanService';
 
 describe('ActiveScanService', () => {
   afterEach(() => {
     endScan();
-    endRecheck();
   });
 
   it('has no active scan to begin with', () => {
@@ -91,48 +82,6 @@ describe('ActiveScanService', () => {
       cancelActiveScan();
 
       expect(beginScan('example.org')).toBeNull();
-    });
-  });
-
-  // A re-check asks the NVD as a scan does, and the two together would ask faster than it allows.
-  describe('the one re-check that may run at a time', () => {
-    it('is not running to begin with', () => {
-      expect(isRechecking()).toBe(false);
-    });
-
-    it('is claimed by the first re-check', () => {
-      expect([beginRecheck(), isRechecking()]).toEqual([true, true]);
-    });
-
-    it('refuses a second re-check while one is running', () => {
-      beginRecheck();
-
-      expect(beginRecheck()).toBe(false);
-    });
-
-    it('refuses a re-check while a scan is running', () => {
-      beginScan('example.com');
-
-      expect([beginRecheck(), isRechecking()]).toEqual([false, false]);
-    });
-
-    it('refuses to begin a scan while a re-check is running', () => {
-      beginRecheck();
-
-      expect([beginScan('example.com'), getActiveScan()]).toEqual([null, null]);
-    });
-
-    it('is free again once the re-check ends, for a scan or another re-check', () => {
-      beginRecheck();
-      endRecheck();
-
-      expect([isRechecking(), beginRecheck()]).toEqual([false, true]);
-    });
-
-    it('does not show a re-check as a scan in progress', () => {
-      beginRecheck();
-
-      expect(getActiveScan()).toBeNull();
     });
   });
 });

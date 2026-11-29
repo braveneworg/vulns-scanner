@@ -75,11 +75,11 @@ const cveSchema = z
 
 export const nvdResponseSchema = z.object({ vulnerabilities: z.array(cveSchema) });
 
-/** The local copy of one answer, kept so a repeated lookup does not ask NVD again. */
-export const nvdCacheEntrySchema = z.object({
+/** One answer the NVD gave, as it is kept so that a repeated lookup does not ask again. */
+export const nvdAnswerSchema = z.object({
   cpeName: z.string(),
   lookedUpAt: z.iso.datetime(),
   advisories: z.array(advisorySchema),
 });
 
-export type NvdCacheEntry = z.infer<typeof nvdCacheEntrySchema>;
+export type NvdAnswer = z.infer<typeof nvdAnswerSchema>;

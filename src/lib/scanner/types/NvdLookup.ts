@@ -12,4 +12,26 @@ export type NvdLookup =
 /** The answer when the question could not be asked or was not answered. */
 export const LOOKUP_UNAVAILABLE: NvdLookup = { status: 'unavailable' };
 
-export type NvdAdvisoryLookup = (cpeName: string) => Promise<NvdLookup>;
+/** What a caller may say about one lookup. */
+export interface NvdLookupOptions {
+  /**
+   * Ask the NVD even when a recent answer is kept, as a re-check does so that
+   * it finds what was published since. The kept answer still stands in when
+   * the NVD cannot be reached.
+   */
+  afresh?: boolean;
+  /**
+   * Cancels the lookup. One still waiting to be sent is not sent, and one in
+   * flight is abandoned; either way the lookup answers at once with what it
+   * has without asking.
+   */
+  signal?: AbortSignal;
+}
+
+/**
+ * Asks which Advisories cover a product and version. It never rejects: a
+ * question that could not be asked, or was not answered, is `unavailable`.
+ * It may be called from anywhere, any number of times at once; the pace the
+ * NVD asks for is kept behind it.
+ */
+export type NvdAdvisoryLookup = (cpeName: string, options?: NvdLookupOptions) => Promise<NvdLookup>;

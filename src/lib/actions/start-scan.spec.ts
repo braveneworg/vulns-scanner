@@ -6,7 +6,7 @@ import { CODE_PATTERNS } from '@/lib/scanner/checks/code-patterns';
 import { SECRET_PATTERNS } from '@/lib/scanner/checks/secret-patterns';
 import { buildObservation, headersWith } from '@/lib/scanner/test-utils/observation-fixture';
 import type { PageLoad } from '@/lib/scanner/types/PageLoad';
-import { beginRecheck, cancelActiveScan, endRecheck, getActiveScan } from '@/lib/services/ActiveScanService';
+import { cancelActiveScan, getActiveScan } from '@/lib/services/ActiveScanService';
 import { createNvdService } from '@/lib/services/NvdService';
 
 import { startScan } from './start-scan';
@@ -138,7 +138,7 @@ describe('startScan', () => {
 
       await startScan({ enteredAddress: 'example.com' });
 
-      expect(lookupInNvd).toHaveBeenCalledExactlyOnceWith('cpe:2.3:a:f5:nginx:1.18.0:*:*:*:*:*:*:*');
+      expect(lookupInNvd.mock.calls.map(([cpeName]) => cpeName)).toEqual(['cpe:2.3:a:f5:nginx:1.18.0:*:*:*:*:*:*:*']);
     });
 
     it('asks the NVD about the components the scan detected, and saves its answer with them', async () => {
@@ -149,8 +149,8 @@ describe('startScan', () => {
 
       await startScan({ enteredAddress: 'example.com' });
 
-      expect([lookupInNvd.mock.calls, save.mock.calls[0]?.[0].detectedComponents]).toEqual([
-        [['cpe:2.3:a:jquery:jquery:3.4.1:*:*:*:*:*:*:*']],
+      expect([lookupInNvd.mock.calls.map(([cpeName]) => cpeName), save.mock.calls[0]?.[0].detectedComponents]).toEqual([
+        ['cpe:2.3:a:jquery:jquery:3.4.1:*:*:*:*:*:*:*'],
         [
           expect.objectContaining({
             name: 'jquery',
@@ -228,30 +228,6 @@ describe('startScan', () => {
 
       resolve(page());
       await first;
-    });
-
-    describe('while a Report is being re-checked', () => {
-      beforeEach(() => {
-        beginRecheck();
-      });
-
-      afterEach(() => {
-        endRecheck();
-      });
-
-      it('refuses, so that the two do not ask the NVD at once', async () => {
-        await expect(startScan({ enteredAddress: 'example.com' })).resolves.toEqual({
-          success: false,
-          reason: 'failed',
-          error: 'A Report is being re-checked. Start the scan when it has finished.',
-        });
-      });
-
-      it('never starts a browser', async () => {
-        await startScan({ enteredAddress: 'example.com' });
-
-        expect(openBrowserSession).not.toHaveBeenCalled();
-      });
     });
 
     it('accepts a new scan once the previous one has finished', async () => {

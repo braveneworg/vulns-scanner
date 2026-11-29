@@ -4,7 +4,7 @@ import { loadAdvisorySet } from '@/lib/repositories/AdvisoryRepository';
 import type { Advisory } from '@/lib/scanner/types/AdvisorySet';
 import type { NvdAdvisoryLookup } from '@/lib/scanner/types/NvdLookup';
 import type { ScanResult } from '@/lib/scanner/types/ScanResult';
-import { beginRecheck, beginScan, endRecheck, endScan, isRechecking } from '@/lib/services/ActiveScanService';
+import { beginScan, endScan } from '@/lib/services/ActiveScanService';
 import { createNvdService } from '@/lib/services/NvdService';
 
 import { recheckReport } from './recheck-report';
@@ -84,7 +84,6 @@ describe('recheckReport', () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllEnvs();
-    endRecheck();
   });
 
   it('says how current the Advisory data it was re-checked against is', async () => {
@@ -113,7 +112,7 @@ describe('recheckReport', () => {
     it('asks about each component the scan detected', async () => {
       await recheckReport({ reportId: REPORT_ID });
 
-      expect(lookupInNvd).toHaveBeenCalledExactlyOnceWith(JQUERY_CPE);
+      expect(lookupInNvd.mock.calls.map(([cpeName]) => cpeName)).toEqual([JQUERY_CPE]);
     });
 
     it('adds an Advisory the NVD has listed since the scan, to the result and to its Report', async () => {
@@ -158,7 +157,7 @@ describe('recheckReport', () => {
     it('asks the NVD afresh rather than reuse an answer it gave in the last week', async () => {
       await recheckReport({ reportId: REPORT_ID });
 
-      expect(createNvdService).toHaveBeenCalledWith(expect.objectContaining({ alwaysAsk: true }));
+      expect(lookupInNvd.mock.calls.map(([, options]) => options)).toEqual([{ afresh: true }]);
     });
 
     it('passes on an NVD key set in the environment', async () => {
@@ -166,7 +165,7 @@ describe('recheckReport', () => {
 
       await recheckReport({ reportId: REPORT_ID });
 
-      expect(createNvdService).toHaveBeenCalledExactlyOnceWith({ apiKey: 'placeholder-key', alwaysAsk: true });
+      expect(createNvdService).toHaveBeenCalledExactlyOnceWith({ apiKey: 'placeholder-key' });
     });
 
     it('asks without a key when none is set', async () => {
@@ -174,7 +173,7 @@ describe('recheckReport', () => {
 
       await recheckReport({ reportId: REPORT_ID });
 
-      expect(createNvdService).toHaveBeenCalledExactlyOnceWith({ apiKey: undefined, alwaysAsk: true });
+      expect(createNvdService).toHaveBeenCalledExactlyOnceWith({ apiKey: undefined });
     });
   });
 
@@ -189,6 +188,8 @@ describe('recheckReport', () => {
     expect(readResult).not.toHaveBeenCalled();
   });
 
+  // A scan and a re-check used to refuse each other, because each kept the NVD's pace only for itself.
+  // The lookup keeps it for both now.
   describe('while a scan is running', () => {
     beforeEach(() => {
       beginScan('example.org');
@@ -198,75 +199,14 @@ describe('recheckReport', () => {
       endScan();
     });
 
-    it('refuses, so that the two do not ask the NVD at once', async () => {
-      await expect(recheckReport({ reportId: REPORT_ID })).resolves.toEqual({
-        success: false,
-        error: 'A scan is running. Re-check this Report when it has finished.',
-      });
+    it('goes ahead all the same', async () => {
+      await expect(recheckReport({ reportId: REPORT_ID })).resolves.toMatchObject({ success: true });
     });
 
-    it('asks the NVD nothing and leaves the Report as it was', async () => {
+    it('re-checks the Report and replaces it', async () => {
       await recheckReport({ reportId: REPORT_ID });
 
-      expect([lookupInNvd.mock.calls.length, replace.mock.calls.length]).toEqual([0, 0]);
-    });
-  });
-
-  describe('while another Report is being re-checked', () => {
-    beforeEach(() => {
-      beginRecheck();
-    });
-
-    it('refuses, so that the two do not ask the NVD at once', async () => {
-      await expect(recheckReport({ reportId: REPORT_ID })).resolves.toEqual({
-        success: false,
-        error: 'Another Report is being re-checked. Try again when it has finished.',
-      });
-    });
-
-    it('asks the NVD nothing and leaves the Report as it was', async () => {
-      await recheckReport({ reportId: REPORT_ID });
-
-      expect([lookupInNvd.mock.calls.length, replace.mock.calls.length]).toEqual([0, 0]);
-    });
-  });
-
-  describe('the one re-check that may run at a time', () => {
-    it('is held while the NVD is asked', async () => {
-      const heldWhileAsking: boolean[] = [];
-
-      lookupInNvd.mockImplementation(() => {
-        heldWhileAsking.push(isRechecking());
-
-        return Promise.resolve({ status: 'found', advisories: [], lookedUpAt: RECHECKED_AT });
-      });
-
-      await recheckReport({ reportId: REPORT_ID });
-
-      expect(heldWhileAsking).toEqual([true]);
-    });
-
-    it('is freed once the re-check is done', async () => {
-      await recheckReport({ reportId: REPORT_ID });
-
-      expect(isRechecking()).toBe(false);
-    });
-
-    it.each([
-      ['the Report could not be read', () => readResult.mockResolvedValue(null)],
-      ['the re-check failed', () => vi.mocked(loadAdvisorySet).mockRejectedValue(new Error('boom'))],
-    ])('is freed when %s', async (_case, goWrong) => {
-      goWrong();
-
-      await recheckReport({ reportId: REPORT_ID });
-
-      expect(isRechecking()).toBe(false);
-    });
-
-    it('is not taken by a request it refuses as malformed', async () => {
-      await recheckReport({ reportId: '../secret' });
-
-      expect(isRechecking()).toBe(false);
+      expect([lookupInNvd.mock.calls.length, replace.mock.calls.length]).toEqual([1, 1]);
     });
   });
 
