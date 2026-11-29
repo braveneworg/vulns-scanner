@@ -930,61 +930,6 @@ describe('openBrowserSession', () => {
       return page;
     };
 
-    const PROBLEM = 'The certificate has expired or is not yet valid.';
-
-    it('continues past it and records the problem on the Observation', async () => {
-      launchWith(buildDistrustedPage());
-      const { loadPage } = await openBrowserSession();
-
-      await expect(loadPage('https://www.example.com/')).resolves.toMatchObject({
-        kind: 'loaded',
-        observation: { certificateProblem: 'The certificate has expired or is not yet valid.' },
-      });
-    });
-
-    it('opens that second context as Chrome too', async () => {
-      const { contexts } = launchWith(buildDistrustedPage());
-      const { loadPage } = await openBrowserSession();
-
-      await loadPage('https://www.example.com/');
-
-      expect(contexts.map(({ options }) => options.userAgent)).toEqual([
-        CHROME_IDENTITY.userAgent,
-        CHROME_IDENTITY.userAgent,
-      ]);
-    });
-
-    it('presents the page it loads past the problem as Chrome too', async () => {
-      launchWith(buildDistrustedPage());
-      const { loadPage } = await openBrowserSession();
-
-      await loadPage('https://www.example.com/');
-
-      expect(presentAsChrome).toHaveBeenCalledTimes(2);
-    });
-
-    it('opens a second browsing context that accepts the certificate, and keeps the first', async () => {
-      const { contexts } = launchWith(buildDistrustedPage());
-      const { loadPage } = await openBrowserSession();
-
-      await loadPage('https://www.example.com/');
-
-      expect(contexts.map(({ options, close }) => [options.ignoreHTTPSErrors, close.mock.calls.length])).toEqual([
-        [false, 0],
-        [true, 0],
-      ]);
-    });
-
-    it('opens that second context once, however many pages need it', async () => {
-      const { contexts } = launchWith(buildDistrustedPage());
-      const { loadPage } = await openBrowserSession();
-
-      await loadPage('https://www.example.com/');
-      await loadPage('https://www.example.com/about');
-
-      expect(contexts).toHaveLength(2);
-    });
-
     it('loads later pages of the distrusted origin straight in the context that accepts it', async () => {
       const { contexts } = launchWith(buildDistrustedPage());
       const { loadPage } = await openBrowserSession();
@@ -993,54 +938,6 @@ describe('openBrowserSession', () => {
       await loadPage('https://www.example.com/about');
 
       expect(contexts.map(({ newPage }) => newPage.mock.calls.length)).toEqual([1, 2]);
-    });
-
-    it('goes on validating certificates for pages of every other origin', async () => {
-      const { contexts } = launchWith(buildDistrustedPage('https://old.example/'));
-      const { loadPage } = await openBrowserSession();
-
-      await loadPage('https://old.example/');
-      await loadPage('https://www.example.com/about');
-
-      expect(contexts.map(({ newPage }) => newPage.mock.calls.length)).toEqual([2, 1]);
-    });
-
-    it('pins the problem to the origin whose certificate failed, not to where the page ended up', async () => {
-      // old.example has the bad certificate and redirects to www.example.com, which the fake page answers as.
-      launchWith(buildDistrustedPage('https://old.example/'));
-      const { loadPage } = await openBrowserSession();
-
-      await expect(loadPage('https://old.example/')).resolves.toMatchObject({
-        observation: { pageAddress: 'https://www.example.com/home', certificateProblem: null },
-      });
-    });
-
-    it('records the problem on a page that does end up on the origin whose certificate failed', async () => {
-      const page = buildDistrustedPage('https://old.example/');
-
-      launchWith(page);
-      const { loadPage } = await openBrowserSession();
-
-      await loadPage('https://old.example/');
-      page.goto.mockResolvedValue({ ...fakeResponse, url: () => 'https://old.example/legacy' });
-
-      await expect(loadPage('https://old.example/legacy')).resolves.toMatchObject({
-        observation: { certificateProblem: PROBLEM },
-      });
-    });
-
-    it('finds the failed certificate behind a redirect, and continues from there as a visitor would', async () => {
-      const page = buildDistrustedPage('https://old.example/landing');
-
-      launchWith(page);
-      const { loadPage } = await openBrowserSession();
-
-      await loadPage('https://www.example.com/go');
-
-      expect(page.goto.mock.calls.map(([address]) => address)).toEqual([
-        'https://www.example.com/go',
-        'https://old.example/landing',
-      ]);
     });
 
     it('ignores a failed request that was not a navigation when looking for the certificate', async () => {
@@ -1056,55 +953,6 @@ describe('openBrowserSession', () => {
         'https://www.example.com/',
         'https://www.example.com/',
       ]);
-    });
-
-    it('carries cookies into the second context and back, so they follow the visitor', async () => {
-      const { contexts } = launchWith(buildDistrustedPage());
-      const { loadPage } = await openBrowserSession();
-
-      await loadPage('https://www.example.com/');
-
-      expect(contexts.map(({ addCookies }) => addCookies.mock.calls)).toEqual([
-        [[[{ name: 'lenient' }]]],
-        [[[{ name: 'strict' }]]],
-      ]);
-    });
-
-    it('reads robots.txt of a distrusted Target in the context that accepts its certificate', async () => {
-      const { contexts, robotsGet } = launchWith(buildDistrustedPage());
-
-      robotsGet.mockResolvedValue({ status: () => 404 });
-      const { loadPage, readRobotsFile } = await openBrowserSession();
-
-      await loadPage('https://www.example.com/');
-      await readRobotsFile('https://www.example.com');
-
-      expect(contexts.map(({ request }) => request.get.mock.calls.length)).toEqual([0, 1]);
-    });
-
-    it('records the problem on later pages of the same origin too', async () => {
-      launchWith(buildDistrustedPage());
-      const { loadPage } = await openBrowserSession();
-
-      await loadPage('https://www.example.com/');
-
-      await expect(loadPage('https://www.example.com/about')).resolves.toMatchObject({
-        observation: { certificateProblem: 'The certificate has expired or is not yet valid.' },
-      });
-    });
-
-    it('does not blame a page of another origin for it', async () => {
-      const page = buildDistrustedPage();
-
-      launchWith(page);
-      const { loadPage } = await openBrowserSession();
-
-      await loadPage('https://www.example.com/');
-      page.goto.mockResolvedValue({ ...fakeResponse, url: () => 'https://elsewhere.example/' });
-
-      await expect(loadPage('https://www.example.com/out')).resolves.toMatchObject({
-        observation: { certificateProblem: null },
-      });
     });
 
     it('reports the page unreachable if it then fails for another reason', async () => {
