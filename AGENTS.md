@@ -163,6 +163,10 @@ pnpm run format               # Prettier write (format:check = no write)
 - Never commit or push to `main`; never bypass hooks with `--no-verify`; never
   add AI attribution / `Co-authored-by` lines. Atomic commits when working
   autonomously.
+- pre-commit refuses a commit with nothing staged, so `git commit --amend`
+  cannot reword a message on its own. For the tip commit, `git reset --soft
+HEAD~1` and commit again with the right message, then check the tree is
+  unchanged. Count before writing a number into a commit message.
 - Husky: **pre-commit** blocks `main`, runs gitleaks, lint-staged, and
   `vitest --changed`; **pre-push** requires up-to-date with `origin/main`,
   rejects WIP/`fixup!` commits, then runs the full gate — `pnpm run typecheck`,

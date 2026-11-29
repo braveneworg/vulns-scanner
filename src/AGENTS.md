@@ -100,6 +100,15 @@ Deeper rules: [`src/app/AGENTS.md`](app/AGENTS.md) (UI, forms, styling),
   `VITEST_SEED` values, because twenty green runs with one seed say nothing
   about order. (Two certificate specs passed 40 runs and failed on the first
   other seed.)
+- A function handed to the page (`page.evaluate`, `evaluateAll`) runs in
+  Chromium, where coverage cannot see it and Node's rules do not apply. Keep
+  it in a file of its own, standing alone (no imports, no outer variables),
+  and give it two kinds of spec: one that calls it as the plain function it is
+  and rebuilds it from its own text, as `script-inspection.spec.ts` does, and
+  browser specs for what only Chromium can show. A pattern the browser
+  compiles is held to its samples in both engines
+  (`shipped-patterns.browser.spec.ts`): add the sample to
+  `scanner/test-utils/`, not to one spec.
 
 ## Naming
 
