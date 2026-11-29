@@ -2,14 +2,12 @@ import 'server-only';
 
 import type { BrowserContext, Page, Response } from 'playwright-core';
 
-import type { CodePattern } from '@/lib/scanner/types/CodePattern';
-import type { CodeSighting } from '@/lib/scanner/types/CodeSighting';
-import type { ContentMatch } from '@/lib/scanner/types/ContentMatch';
 import type { Observation } from '@/lib/scanner/types/Observation';
-import type { SecretPattern } from '@/lib/scanner/types/SecretPattern';
-import type { SecretSighting } from '@/lib/scanner/types/SecretSighting';
 
 import { readUnseenSource } from './page-source';
+import { inspectScript, type ScriptFindings, type ScriptPatterns } from './script-inspection';
+
+export type { ScriptPatterns } from './script-inspection';
 
 /**
  * Looking inside the script files a page loads: for libraries bundled into
@@ -18,7 +16,7 @@ import { readUnseenSource } from './page-source';
  * inline scripts, comments and attributes, but not the text a visitor reads.
  * The text is controlled by the Target and some of the patterns are
  * third-party, so all of the matching runs in a blank page of the browser,
- * never in this process (ADR 0003).
+ * never in this process, where one match that ran away would freeze the app.
  */
 
 const MAX_SCRIPT_LENGTH = 5_000_000;
@@ -27,21 +25,6 @@ const MAX_SCRIPT_LENGTH = 5_000_000;
  * to make one pattern backtrack was measured at over three minutes.
  */
 const MATCH_TIMEOUT_MS = 3000;
-
-export interface ScriptPatterns {
-  /** Sources that capture a library's version from recognisable text in its code. */
-  contentPatterns: string[];
-  secretPatterns: SecretPattern[];
-  /** Kinds of unsafe code to look for, in script files and in the page's own HTML. */
-  codePatterns: CodePattern[];
-}
-
-interface ScriptFindings {
-  hits: Omit<ContentMatch, 'scriptAddress'>[];
-  secrets: Omit<SecretSighting, 'scriptAddress'>[];
-  code: Omit<CodeSighting, 'scriptAddress'>[];
-  pointsToSourceMap: boolean;
-}
 
 /** What looking inside one script file found, or null when it could not be looked inside. */
 export type ScriptExamination = ScriptFindings | null;
@@ -56,48 +39,6 @@ type ScriptObservations = Pick<
   Observation,
   'contentMatches' | 'unexaminedScripts' | 'secretSightings' | 'codeSightings' | 'sourceMapScripts'
 >;
-
-/**
- * Runs inside a browser page, not in this process, so it must stand alone: no
- * imports, no outer variables. A pattern that does not compile is skipped. A
- * secret is masked here, so the secret itself never leaves the browser. Unsafe
- * code is not a secret: what matched is handed back, on one line and cut off
- * at 200 characters, so the Report can show where to look.
- */
-const inspectScript = ({
-  text,
-  contentPatterns,
-  secretPatterns,
-  codePatterns,
-}: ScriptPatterns & { text: string }): ScriptFindings => {
-  const firstMatch = (source: string, flags = ''): RegExpExecArray | null => {
-    try {
-      return new RegExp(source, flags).exec(text);
-    } catch {
-      return null;
-    }
-  };
-
-  return {
-    hits: contentPatterns.flatMap((pattern) => {
-      const version = firstMatch(pattern)?.[1];
-
-      return version === undefined ? [] : [{ pattern, version: version.slice(0, 64) }];
-    }),
-    secrets: secretPatterns.flatMap(({ kind, source }) => {
-      const secret = firstMatch(source)?.[0];
-
-      return secret === undefined ? [] : [{ kind, masked: `${secret.slice(0, 4)}…` }];
-    }),
-    code: codePatterns.flatMap(({ kind, source, ignoreCase = false }) => {
-      const code = firstMatch(source, ignoreCase ? 'i' : '')?.[0];
-
-      return code === undefined ? [] : [{ kind, excerpt: code.replaceAll(/\s+/g, ' ').slice(0, 200) }];
-    }),
-    // Only a comment at the very end of the file is the pointer build tools write.
-    pointsToSourceMap: /\/\/[#@] sourceMappingURL=\S+\s*$/.test(text.slice(-2000)),
-  };
-};
 
 /**
  * Doing the matching in a blank page is the point: a match that runs away is
