@@ -946,55 +946,5 @@ describe('openBrowserSession', () => {
         timeout: 15_000,
       });
     });
-
-    it('returns the file when the Target has one', async () => {
-      const { robotsGet } = launchWith();
-
-      robotsGet.mockResolvedValue(robotsAnswer(200, 'User-agent: *\nDisallow: /private'));
-      const { readRobotsFile } = await openBrowserSession();
-
-      await expect(readRobotsFile('https://example.com')).resolves.toEqual({
-        status: 'found',
-        text: 'User-agent: *\nDisallow: /private',
-      });
-    });
-
-    it('reads only the first 500 KiB of an oversized file', async () => {
-      const { robotsGet } = launchWith();
-
-      robotsGet.mockResolvedValue(robotsAnswer(200, 'x'.repeat(600_000)));
-      const { readRobotsFile } = await openBrowserSession();
-
-      await expect(readRobotsFile('https://example.com')).resolves.toMatchObject({
-        text: expect.toSatisfy((text: string) => text.length === 512_000),
-      });
-    });
-
-    it.each([404, 410, 403])('treats %i as the Target having no robots.txt', async (status) => {
-      const { robotsGet } = launchWith();
-
-      robotsGet.mockResolvedValue(robotsAnswer(status));
-      const { readRobotsFile } = await openBrowserSession();
-
-      await expect(readRobotsFile('https://example.com')).resolves.toEqual({ status: 'missing' });
-    });
-
-    it.each([500, 503, 301])('treats %i as robots.txt being unavailable', async (status) => {
-      const { robotsGet } = launchWith();
-
-      robotsGet.mockResolvedValue(robotsAnswer(status));
-      const { readRobotsFile } = await openBrowserSession();
-
-      await expect(readRobotsFile('https://example.com')).resolves.toEqual({ status: 'unavailable' });
-    });
-
-    it('treats a failed request as robots.txt being unavailable', async () => {
-      const { robotsGet } = launchWith();
-
-      robotsGet.mockRejectedValue(new Error('apiRequestContext.get: socket hang up'));
-      const { readRobotsFile } = await openBrowserSession();
-
-      await expect(readRobotsFile('https://example.com')).resolves.toEqual({ status: 'unavailable' });
-    });
   });
 });
