@@ -60,11 +60,6 @@ const DEFAULT_FORMS = [form('http://www.example.com/login'), form('/search')];
 /** The page's forms. A test may replace them; they are put back after each test. */
 const forms = [...DEFAULT_FORMS];
 
-const PASSWORD_FORM_USING_GET = 'form[method="get" i]:has(input[type="password" i])';
-
-/** The forms that ask for a password and for GET. None unless a test adds one; emptied again after each test. */
-const passwordFormsUsingGet: ReturnType<typeof form>[] = [];
-
 /** What an empty page holds besides the text a visitor reads. */
 const EMPTY_PAGE = '<html>\n<head>\n<body>';
 
@@ -76,10 +71,6 @@ const EMPTY_PAGE = '<html>\n<head>\n<body>';
 const unseen: { source: string | Error | null } = { source: EMPTY_PAGE };
 
 const elementsFor = (selector: string): object[] => {
-  if (selector === PASSWORD_FORM_USING_GET) {
-    return passwordFormsUsingGet;
-  }
-
   if (selector.startsWith('form')) {
     return forms;
   }
@@ -136,16 +127,12 @@ const buildPage = (resources: FakeResource[] = [], failedRequests: FakeFailedReq
       ? Promise.reject(new Error('ReferenceError'))
       : Promise.resolve(RUNTIME_ANSWERS.get(known));
   }),
-  passwordFields: vi.fn().mockResolvedValue(1),
   bodyText: vi.fn().mockResolvedValue('Welcome to the shop'),
-  locator: vi.fn(function locate(
-    this: { passwordFields: () => Promise<number>; bodyText: () => Promise<string> },
-    selector: string
-  ) {
+  locator: vi.fn(function locate(this: { bodyText: () => Promise<string> }, selector: string) {
     return {
       all: () => Promise.resolve([metaTag("default-src 'self'"), metaTag(null)]),
       evaluateAll: <Result>(read: (elements: object[]) => Result) => Promise.resolve(read(elementsFor(selector))),
-      count: () => this.passwordFields(),
+      count: () => Promise.resolve(1),
       innerText: () => this.bodyText(),
     };
   }),
@@ -200,7 +187,6 @@ const launchWith = (page: FakePage = buildPage()) => {
 describe('openBrowserSession', () => {
   afterEach(() => {
     unseen.source = EMPTY_PAGE;
-    passwordFormsUsingGet.length = 0;
     forms.splice(0, forms.length, ...DEFAULT_FORMS);
   });
 
@@ -532,16 +518,12 @@ describe('openBrowserSession', () => {
     });
   });
 
+  // What a page's markup is recorded as is tested against a real page, in
+  // browser-session.page-markup.browser.spec.ts. Two of those specs are kept
+  // here as well: where a form submits to is worked out by a function that
+  // runs inside the page, where coverage cannot see it, and running it in this
+  // process is what keeps its branches measured.
   describe('recording what the remaining Checks need', () => {
-    it('records where each form submits to, even when a field named action hides the property', async () => {
-      launchWith();
-      const { loadPage } = await openBrowserSession();
-
-      await expect(loadPage('https://example.com/')).resolves.toMatchObject({
-        observation: { formActions: ['http://www.example.com/login', 'https://www.example.com/search'] },
-      });
-    });
-
     it('records the page’s own address for a form with no action, which is where it submits', async () => {
       forms.splice(0, forms.length, form(null));
       launchWith();
@@ -562,78 +544,6 @@ describe('openBrowserSession', () => {
       });
     });
 
-    it('records where each form that asks for a password and for GET submits to', async () => {
-      passwordFormsUsingGet.push(form('/login'));
-      launchWith();
-      const { loadPage } = await openBrowserSession();
-
-      await expect(loadPage('https://example.com/')).resolves.toMatchObject({
-        observation: { passwordFormsUsingGet: ['https://www.example.com/login'] },
-      });
-    });
-
-    it('records none for a page whose password forms do not ask for GET', async () => {
-      launchWith();
-      const { loadPage } = await openBrowserSession();
-
-      await expect(loadPage('https://example.com/')).resolves.toMatchObject({
-        observation: { passwordFormsUsingGet: [] },
-      });
-    });
-
-    it('looks only for a form that says GET, in any letter case, and holds a password field', async () => {
-      const { page } = launchWith();
-      const { loadPage } = await openBrowserSession();
-
-      await loadPage('https://example.com/');
-
-      expect(page.locator).toHaveBeenCalledWith('form[method="get" i]:has(input[type="password" i])');
-    });
-
-    it('records whether the page has a password field', async () => {
-      launchWith();
-      const { loadPage } = await openBrowserSession();
-
-      await expect(loadPage('https://example.com/')).resolves.toMatchObject({
-        observation: { hasPasswordField: true },
-      });
-    });
-
-    it('records that a page has no password field', async () => {
-      const page = buildPage();
-
-      page.passwordFields.mockResolvedValue(0);
-      launchWith(page);
-      const { loadPage } = await openBrowserSession();
-
-      await expect(loadPage('https://example.com/')).resolves.toMatchObject({
-        observation: { hasPasswordField: false },
-      });
-    });
-
-    it('records the scripts that carry no integrity attribute', async () => {
-      const { page } = launchWith();
-      const { loadPage } = await openBrowserSession();
-
-      await expect(loadPage('https://example.com/')).resolves.toMatchObject({
-        observation: { scriptsLackingIntegrity: ['https://cdn.example.net/jquery-3.4.1.min.js'] },
-      });
-      expect(page.locator).toHaveBeenCalledWith('script[src]:not([integrity])');
-    });
-
-    it('records the text a visitor sees, cut off at 100,000 characters', async () => {
-      const page = buildPage();
-
-      page.bodyText.mockResolvedValue('x'.repeat(150_000));
-      launchWith(page);
-      const { loadPage } = await openBrowserSession();
-      const load = await loadPage('https://example.com/');
-
-      expect(load).toMatchObject({
-        observation: { visibleText: expect.toSatisfy((text: string) => text.length === 100_000) },
-      });
-    });
-
     it('records no text for a page whose body cannot be read', async () => {
       const page = buildPage();
 
@@ -642,15 +552,6 @@ describe('openBrowserSession', () => {
       const { loadPage } = await openBrowserSession();
 
       await expect(loadPage('https://example.com/')).resolves.toMatchObject({ observation: { visibleText: '' } });
-    });
-
-    it('leaves the plain-HTTP question unanswered on the Observation, for the scan to fill in', async () => {
-      launchWith();
-      const { loadPage } = await openBrowserSession();
-
-      await expect(loadPage('https://example.com/')).resolves.toMatchObject({
-        observation: { plainHttp: 'not-checked' },
-      });
     });
   });
 
