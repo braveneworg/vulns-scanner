@@ -1,6 +1,6 @@
 # Agent & Contributor Guidelines
 
-Last updated: 2026-11-27
+Last updated: 2026-11-29
 
 <!-- BEGIN:nextjs-agent-rules -->
 
@@ -14,9 +14,8 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 Single source of truth for how to work in this repository — for humans and for
 every AI coding agent. Tool-specific files (e.g. `CLAUDE.md`) defer to this
-document. Directory-specific rules live in nested `AGENTS.md` files and
-hard-won lessons in `docs/lessons/` — load both on demand as described below;
-never preload everything.
+document. Directory-specific rules live in nested `AGENTS.md` files — load
+them on demand as described below; never preload everything.
 
 ## How to work
 
@@ -32,6 +31,11 @@ never preload everything.
   named exports are the default posture.
 - Gate before committing — all four must pass:
   `pnpm run typecheck && pnpm run test:run && pnpm run lint && pnpm run format`.
+- When corrected — or when you catch your own mistake — record the lesson in
+  the nearest `AGENTS.md` (the nested one for the directory you were working
+  in, otherwise this file) before continuing, so it never happens again. Write
+  it as a rule with its reason, next to the rules it belongs with. There is no
+  separate lessons directory.
 
 ## Hard constraints
 
@@ -60,26 +64,6 @@ Before working under a directory, read its `AGENTS.md`:
 | [`src/app/AGENTS.md`](src/app/AGENTS.md) | Components, forms, styling, accessibility, performance — covers `src/components/` too |
 | [`src/lib/AGENTS.md`](src/lib/AGENTS.md) | Server Actions, repositories, services, validation, decorators                        |
 
-## Lessons (load on demand)
-
-Hard-won, repo-specific lessons live in `docs/lessons/<category>/` — one file
-per lesson. Never preload them all. Before starting work that matches a
-category, read every file in that category's directory, recursing into any
-subdirectories:
-
-| Category        | Load before                                       |
-| --------------- | ------------------------------------------------- |
-| `browser/`      | code or patterns that run in the headless browser |
-| `git-workflow/` | branching, committing, pushing, PRs, code review  |
-| `react-nextjs/` | UI components, dynamic imports, Radix, bundling   |
-| `testing/`      | writing or debugging unit tests, vitest mocks     |
-| `tooling/`      | shell-heavy work, lint config, stress-repro runs  |
-| `validation/`   | Zod schemas, validating external input            |
-
-When corrected — or when you catch your own mistake — add the lesson as a new
-file in the matching category (create a new category directory if none fits)
-before continuing, so it never happens again.
-
 ## Stack
 
 Versions track `package.json` — update this block when they change.
@@ -93,8 +77,10 @@ Versions track `package.json` — update this block when they change.
 - shadcn/ui (Radix), Tailwind v4, lucide-react, RHF 7 + Zod 4;
   TanStack Query 5; Vitest 4
 - `playwright-core` (Apache-2.0, no npm dependencies) drives the headless
-  browser, and only `src/lib/scanner/browser/` may import it (ADR 0003). Its
-  Chromium build is not an npm package: run
+  browser, and only `src/lib/scanner/browser/` may import it: the browser's
+  one job is to record an Observation per Scanned Page, so Checks and
+  component detection stay plain functions that are tested with hand-written
+  Observations. Its Chromium build is not an npm package: run
   `pnpm exec playwright-core install chromium-headless-shell` once per
   machine and again after every `playwright-core` bump.
 - `shadcn` itself is **not** a dependency and must not become one. Add
@@ -105,8 +91,12 @@ Versions track `package.json` — update this block when they change.
   Never run `shadcn init` here.
 - oxlint 1 (`.oxlintrc.json`), not ESLint — typescript-eslint hard-throws on
   TypeScript 7, so the whole ESLint stack is incompatible with this repo's
-  compiler. oxlint parses TS natively in Rust and has no `typescript` peer.
-  See `docs/lessons/tooling/typescript-7-has-no-js-compiler-api.md`.
+  compiler. TypeScript 7 is the Go port and no longer ships the JavaScript
+  compiler API that typescript-eslint imports; `tsc` itself still runs, so
+  the break stays invisible until a tool imports that API. oxlint parses TS
+  natively in Rust and has no `typescript` peer. Never silence an unmet
+  `typescript` peer warning without loading the package and calling the API
+  it uses.
   `eslint-plugin-security`, `eslint-plugin-better-tailwindcss`, and
   `eslint-plugin-simple-import-sort` still run, loaded through oxlint's
   `jsPlugins` bridge. **`jsPlugins` is alpha and not subject to semver** —
@@ -135,15 +125,15 @@ Versions track `package.json` — update this block when they change.
   `tsc` on the CLI makes it ignore `tsconfig.json` and compile with default
   options. The function form is lint-staged's documented escape hatch; keep it.
   `tsc-files` used to fill this role and was removed — under pnpm's isolated
-  store it never spawned a compiler and exited 0 on everything.
-  See `docs/lessons/tooling/tsc-files-silently-passes-under-pnpm.md`.
+  store it never spawned a compiler and exited 0 on everything. Trust a gate
+  only after watching it fail on a known-bad input.
 - Vitest transforms with **oxc**, not esbuild — an `esbuild` block in
   `vitest.config.ts` is silently ignored. Use `oxc: { target: … }`.
 
 ## Commands
 
 ```bash
-pnpm run dev                  # Dev server (Turbopack), bound to 127.0.0.1 — see ADR 0002
+pnpm run dev                  # Dev server (Turbopack), bound to 127.0.0.1 — see below
 pnpm run build                # Production build (webpack)
 pnpm run test:run             # Unit tests once (test = watch mode)
 pnpm run typegen              # Generate .next/types (PageProps, LayoutProps, …)
@@ -151,6 +141,12 @@ pnpm run typecheck            # next typegen && tsc --noEmit
 pnpm run lint                 # oxlint check + auto-fix (--max-warnings 0)
 pnpm run format               # Prettier write (format:check = no write)
 ```
+
+`dev` and `start` bind to `127.0.0.1` because the scanner is a local,
+single-user tool: it has no accounts and accepts private and loopback
+addresses as Targets. Reachable from the network, it would let anyone start
+scans of this machine's loopback addresses and read its Reports. Never run it
+with another `--hostname`.
 
 ## Commits & git hooks
 
@@ -173,16 +169,16 @@ pnpm run format               # Prettier write (format:check = no write)
   relevant changed" shortcut, because no file type is provably inert. `main`
   is protected by the remote ref name as well as by the checked-out branch,
   and a delete-only push is exempt from everything except that protection.
-  See `docs/lessons/tooling/pre-push-judged-the-push-by-proxies.md`.
+  An earlier hook skipped the gate when no `.ts`/`.tsx` file changed and let
+  a dependency-only push with a major `next` bump through unchecked.
 - Shared hook machinery lives in `.husky/lib.sh`, sourced by all four hooks.
   Add a gate with `run_gate <label> <remedy> <cmd…>` rather than a fresh
   `if ! …; then echo; exit 1; fi` block, and give any multi-outcome helper
-  named tokens instead of exit codes.
-  See `docs/lessons/tooling/shell-helpers-answer-in-tokens.md`.
+  named tokens instead of exit codes: a number carries no meaning at the call
+  site, and two helpers in one hook once gave `1` and `2` opposite meanings.
 - The staged gate covers exactly what `lint-staged.config.mjs` globs. New
   directories of code need an entry, or they are committed unlinted while the
-  hook still reports success.
-  See `docs/lessons/tooling/lint-staged-globs-decide-the-staged-gate.md`.
+  hook still reports success (lint-staged exits 0 when nothing matches).
 
 ## Conventions
 

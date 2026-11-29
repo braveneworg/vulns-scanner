@@ -1,7 +1,6 @@
 # src/app/ and src/components/ — UI: components, forms, styling
 
-Read with [`src/AGENTS.md`](../AGENTS.md). Load `docs/lessons/react-nextjs/`
-before UI or bundling work.
+Read with [`src/AGENTS.md`](../AGENTS.md).
 
 These rules cover both directories. Routes, layouts and pages live in
 `src/app/`; every component lives in `src/components/`, outside the App Router

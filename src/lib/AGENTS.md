@@ -16,7 +16,9 @@ Read with [`src/AGENTS.md`](../AGENTS.md).
 - `scanner/` — the scanner's domain logic, as plain functions over
   Observations: `checks/`, `components/`, `crawl/`, `report/`, `server/`, its
   `types/`, and `browser/`, the only place that may import `playwright-core`
-  (ADR 0003). Services orchestrate it; it calls no service. Fixtures for its
-  specs live in `scanner/test-utils/`, never beside production modules.
+  — the browser only records Observations, so everything else here is tested
+  with hand-written ones. Services orchestrate it; it calls no service.
+  Fixtures for its specs live in `scanner/test-utils/`, never beside
+  production modules.
 - Mark server-only modules with `'server-only'` (specs mock it:
   `vi.mock('server-only', () => ({}))`).

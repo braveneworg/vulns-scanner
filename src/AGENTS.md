@@ -1,8 +1,7 @@
 # src/ — Architecture & TypeScript
 
 Deeper rules: [`src/app/AGENTS.md`](app/AGENTS.md) (UI, forms, styling),
-[`src/lib/AGENTS.md`](lib/AGENTS.md) (server layer). Lessons: load
-`docs/lessons/react-nextjs/` before UI/bundling work.
+[`src/lib/AGENTS.md`](lib/AGENTS.md) (server layer).
 
 ## Architecture
 
