@@ -1,4 +1,3 @@
-import { openBrowserSession } from '@/lib/scanner/browser/browser-session';
 import { type FixtureTarget, page, script, startFixtureTarget } from '@/lib/scanner/test-utils/fixture-target';
 import { FAKE_KEY } from '@/lib/scanner/test-utils/inspection-fixture';
 import { openInstalledBrowser } from '@/lib/scanner/test-utils/installed-browser';
@@ -10,8 +9,8 @@ import type { ScanResult } from '@/lib/scanner/types/ScanResult';
 import { runScan } from './ScanService';
 
 /**
- * A whole scan in the real headless browser, opened the way the app opens it,
- * of a fixture Target on this computer. Every other spec of `runScan` hands it
+ * A whole scan in the real headless browser, opened through the browser module
+ * as the app opens it, of a fixture Target on this computer. Every other spec of `runScan` hands it
  * a browser that answers what the spec says. Here the browser answers only
  * what the scan asked it to look for, so what is asked for and what is then
  * matched have to agree for anything to be found.
@@ -48,8 +47,6 @@ describe('runScan, in the real headless browser', () => {
   let opened: OpenedScanBrowser[];
 
   beforeAll(async () => {
-    // The browser first: where it is not installed nothing else is started, and the failure names the install command.
-    await (await openInstalledBrowser()).close();
     target = await startFixtureTarget();
     opened = [];
 
@@ -57,10 +54,12 @@ describe('runScan, in the real headless browser', () => {
     target.serve('/about', page(`<p>About</p><script>var config = { key: "${FAKE_KEY}" };</script>`));
     target.serve('/bundle.js', script('/*! jQuery v3.4.1 | (c) */ window.jQuery = { fn: { jquery: "3.4.1" } };'));
 
+    // The scan opens the browser, so the Target is up first. Where the browser is not installed the scan
+    // rejects with the install command, and the Target is closed again before that is passed on.
     result = await runScan({
       entry: { enteredAddress: target.origin, candidates: [target.at('/')], schemeTyped: true },
       openBrowser: async (search) => {
-        const browser = await openBrowserSession(search);
+        const browser = await openInstalledBrowser(search);
 
         opened.push(browser);
 
@@ -68,6 +67,10 @@ describe('runScan, in the real headless browser', () => {
       },
       advisories: ADVISORIES,
       pause: () => Promise.resolve(),
+    }).catch(async (error: unknown) => {
+      await target.close();
+
+      throw error;
     });
 
     return async (): Promise<void> => {

@@ -44,7 +44,7 @@ export interface RunScanOptions {
    * for, and closes it when the scan ends or is cancelled.
    */
   openBrowser: OpenScanBrowser;
-  /** The Advisory data to match components against. Without it, none is identified from served code. */
+  /** The Advisory data to match components against. Without it, none is identified from Served Code. */
   advisories?: AdvisorySet;
   /** Injected so a scan's timestamps are deterministic under test. */
   now?: () => Date;
@@ -243,7 +243,7 @@ type ResolvedOptions = Required<Omit<RunScanOptions, 'signal' | 'advisories'>> &
   AdvisoryFacts;
 
 /** A scan under way: what it was asked to do, and the browser it opened for it. */
-type OpenedScan = ResolvedOptions & { browser: ScanBrowser };
+type OpenedScan = Omit<ResolvedOptions, 'openBrowser'> & { browser: ScanBrowser };
 
 type AdvisoryFacts = Pick<ScanResult, 'advisorySource' | 'advisoriesAsOf'> & { libraries: Library[] };
 
@@ -371,7 +371,7 @@ const scanIn = async (scan: OpenedScan): Promise<ScanResult> => {
  * browser asked for one list and a scan matching another would find nothing
  * and fail nowhere.
  */
-const searchFor = (libraries: Library[]): BrowserSearch => ({
+const whatToLookFor = (libraries: Library[]): BrowserSearch => ({
   runtimeExpressions: runtimeExpressionsOf(libraries),
   contentPatterns: contentPatternsOf(libraries),
   secretPatterns: [...SECRET_PATTERNS],
@@ -390,15 +390,17 @@ const searchFor = (libraries: Library[]): BrowserSearch => ({
  * is then no scan.
  */
 export const runScan = async (options: RunScanOptions): Promise<ScanResult> => {
-  const scan = withDefaults(options);
+  const { openBrowser, ...scan } = withDefaults(options);
   const { signal } = scan;
 
   signal?.throwIfAborted();
 
-  const browser = await scan.openBrowser(searchFor(scan.libraries));
+  const browser = await openBrowser(whatToLookFor(scan.libraries));
+  // A browser that will not close must not cost the scan its result, or leave a rejection nobody waits for.
+  const close = (): Promise<void> => browser.close().catch(() => undefined);
   // Closing the browser abandons the page being loaded, so a cancelled scan stops at once
   // instead of waiting out a navigation timeout.
-  const closeAtOnce = (): void => void browser.close();
+  const closeAtOnce = (): void => void close();
 
   signal?.addEventListener('abort', closeAtOnce, { once: true });
 
@@ -406,6 +408,6 @@ export const runScan = async (options: RunScanOptions): Promise<ScanResult> => {
     return await scanIn({ ...scan, browser });
   } finally {
     signal?.removeEventListener('abort', closeAtOnce);
-    await browser.close();
+    await close();
   }
 };

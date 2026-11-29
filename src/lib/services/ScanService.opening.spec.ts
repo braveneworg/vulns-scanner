@@ -43,6 +43,15 @@ describe('runScan, opening its browser', () => {
   let loadPage: ReturnType<typeof vi.fn<OpenedScanBrowser['loadPage']>>;
   let openBrowser: ReturnType<typeof vi.fn<OpenScanBrowser>>;
 
+  /** The browser a scan is handed when it opens one: it loads what `loadPage` says, and `close` records its closing. */
+  const browser = (overrides: Partial<OpenedScanBrowser> = {}): OpenedScanBrowser => ({
+    loadPage,
+    readRobotsFile: () => Promise.resolve({ status: 'missing' }),
+    checkPlainHttp: () => Promise.resolve('not-checked'),
+    close,
+    ...overrides,
+  });
+
   const scan = (options: { advisories?: AdvisorySet; signal?: AbortSignal } = {}): Promise<ScanResult> =>
     runScan({ entry: ENTRY, openBrowser, pause: () => Promise.resolve(), ...options });
 
@@ -55,14 +64,7 @@ describe('runScan, opening its browser', () => {
   beforeEach(() => {
     close = vi.fn<OpenedScanBrowser['close']>(() => Promise.resolve());
     loadPage = vi.fn<OpenedScanBrowser['loadPage']>(() => Promise.resolve(page()));
-    openBrowser = vi.fn<OpenScanBrowser>(() =>
-      Promise.resolve({
-        loadPage,
-        readRobotsFile: () => Promise.resolve({ status: 'missing' }),
-        checkPlainHttp: () => Promise.resolve('not-checked'),
-        close,
-      })
-    );
+    openBrowser = vi.fn<OpenScanBrowser>(() => Promise.resolve(browser()));
   });
 
   it('opens one browser for the scan', async () => {
@@ -74,22 +76,15 @@ describe('runScan, opening its browser', () => {
   describe('telling the browser what to look for', () => {
     const searchGiven = (): BrowserSearch | undefined => openBrowser.mock.calls[0]?.[0];
 
-    it('has it ask each page for the versions the Advisory data knows how to read', async () => {
+    it('has it look for what the Advisory data recognises software by and what the Checks report, and no more', async () => {
       await scan({ advisories: ADVISORIES });
 
-      expect(searchGiven()?.runtimeExpressions).toEqual(['window.jQuery.fn.jquery']);
-    });
-
-    it('has it look inside script files for the text the Advisory data recognises software by', async () => {
-      await scan({ advisories: ADVISORIES });
-
-      expect(searchGiven()?.contentPatterns).toEqual([String.raw`jQuery v([0-9][0-9.a-z_\-]+)`]);
-    });
-
-    it('has it look for every secret and every piece of unsafe code the Checks report', async () => {
-      await scan({ advisories: ADVISORIES });
-
-      expect([searchGiven()?.secretPatterns, searchGiven()?.codePatterns]).toEqual([SECRET_PATTERNS, CODE_PATTERNS]);
+      expect(searchGiven()).toEqual({
+        runtimeExpressions: ['window.jQuery.fn.jquery'],
+        contentPatterns: [String.raw`jQuery v([0-9][0-9.a-z_\-]+)`],
+        secretPatterns: SECRET_PATTERNS,
+        codePatterns: CODE_PATTERNS,
+      });
     });
 
     it('still has it look for secrets and unsafe code when no Advisory data was given', async () => {
@@ -107,18 +102,17 @@ describe('runScan, opening its browser', () => {
     // not, a browser that answered exactly what it was asked would leave detection with nothing, and no error.
     it('recognises a component from what a browser answers when it answers only what it was asked', async () => {
       openBrowser.mockImplementation(({ runtimeExpressions }) =>
-        Promise.resolve({
-          loadPage: () =>
-            Promise.resolve({
-              kind: 'loaded',
-              observation: buildObservation({
-                runtimeValues: runtimeExpressions.map((expression) => ({ expression, value: '3.4.1' })),
+        Promise.resolve(
+          browser({
+            loadPage: () =>
+              Promise.resolve({
+                kind: 'loaded',
+                observation: buildObservation({
+                  runtimeValues: runtimeExpressions.map((expression) => ({ expression, value: '3.4.1' })),
+                }),
               }),
-            }),
-          readRobotsFile: () => Promise.resolve({ status: 'missing' }),
-          checkPlainHttp: () => Promise.resolve('not-checked'),
-          close,
-        })
+          })
+        )
       );
 
       await expect(scan({ advisories: ADVISORIES })).resolves.toMatchObject({
@@ -148,6 +142,13 @@ describe('runScan, opening its browser', () => {
       await scan().catch(() => null);
 
       expect(close).toHaveBeenCalledOnce();
+    });
+
+    // The scan is done by then. Its result is worth more than a tidy exit.
+    it('still answers with the result when the browser cannot be closed', async () => {
+      close.mockRejectedValue(new Error('Target page, context or browser has been closed'));
+
+      await expect(scan()).resolves.toMatchObject({ outcome: 'Complete' });
     });
 
     it('lets a scan that has ended be, whatever is done with its cancel signal afterwards', async () => {
@@ -194,6 +195,23 @@ describe('runScan, opening its browser', () => {
       await expect(running).rejects.toBe(reason);
     });
 
+    // Nothing waits for that close, so a failure in it must be caught where it is made.
+    it('rejects with that reason all the same when the browser cannot be closed', async () => {
+      const controller = new AbortController();
+      const reason = new Error('Cancelled by the user.');
+      const answer = Promise.withResolvers<PageLoad>();
+
+      close.mockRejectedValue(new Error('Target page, context or browser has been closed'));
+      loadPage.mockReturnValue(answer.promise);
+      const running = scan({ signal: controller.signal });
+
+      await scanIsLoadingAPage();
+      controller.abort(reason);
+      answer.resolve(page());
+
+      await expect(running).rejects.toBe(reason);
+    });
+
     it('opens no browser at all for a scan cancelled before it began', async () => {
       await scan({ signal: AbortSignal.abort() }).catch(() => null);
 
@@ -202,18 +220,13 @@ describe('runScan, opening its browser', () => {
 
     it('closes a browser that was still being opened when the scan was cancelled', async () => {
       const controller = new AbortController();
-      const opening = Promise.withResolvers<OpenedScanBrowser>();
+      const stillOpening = Promise.withResolvers<OpenedScanBrowser>();
 
-      openBrowser.mockReturnValue(opening.promise);
+      openBrowser.mockReturnValue(stillOpening.promise);
       const running = scan({ signal: controller.signal });
 
       controller.abort();
-      opening.resolve({
-        loadPage,
-        readRobotsFile: () => Promise.resolve({ status: 'missing' }),
-        checkPlainHttp: () => Promise.resolve('not-checked'),
-        close,
-      });
+      stillOpening.resolve(browser());
       await running.catch(() => null);
 
       expect([close.mock.calls.length, loadPage.mock.calls.length]).toEqual([1, 0]);
@@ -227,15 +240,9 @@ describe('runScan, opening its browser', () => {
       openBrowser.mockRejectedValue(notInstalled);
     });
 
-    // A scan used to reject only when cancelled. With no browser there is no scan, so it rejects for this too.
+    // With no browser there is no scan to give an Outcome to, so this is one of the two things it rejects for.
     it('rejects with what went wrong, for its caller to explain', async () => {
       await expect(scan()).rejects.toBe(notInstalled);
-    });
-
-    it('has nothing to close', async () => {
-      await scan().catch(() => null);
-
-      expect(close).not.toHaveBeenCalled();
     });
   });
 });

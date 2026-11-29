@@ -159,7 +159,7 @@ describe('startScan', () => {
       expect(createNvdService).toHaveBeenCalledExactlyOnceWith({ apiKey: 'placeholder-key' });
     });
 
-    // What the browser is told to look for, and when it is closed, are the scan's own business now
+    // What the browser is told to look for, and when it is closed, are the scan's own business
     // (ScanService.opening.spec.ts). The action only says which browser.
     it('has the scan open the headless browser, once', async () => {
       await startScan({ enteredAddress: 'example.com' });
