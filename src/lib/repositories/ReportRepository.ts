@@ -22,6 +22,11 @@ export interface ReportSummary {
   findingCount: number;
 }
 
+/**
+ * The files a Report is kept in. It writes what it is given: that the document
+ * is the rendering of the result beside it is kept by `ReportService`, the
+ * only caller of `save` and `replace`.
+ */
 export interface ReportRepository {
   /** Writes the Report and, beside it, the structured result. Returns the Report's id. */
   save: (result: ScanResult, reportHtml: string) => Promise<string>;

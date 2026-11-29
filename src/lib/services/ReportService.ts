@@ -1,0 +1,84 @@
+import 'server-only';
+
+import { nvdApiKey } from '@/lib/nvd-api-key';
+import { loadAdvisorySet } from '@/lib/repositories/AdvisoryRepository';
+import { createReportRepository, type ReportRepository } from '@/lib/repositories/ReportRepository';
+import { recheckResult } from '@/lib/scanner/components/recheck-result';
+import { renderReport } from '@/lib/scanner/report/render-report';
+import type { AdvisorySet } from '@/lib/scanner/types/AdvisorySet';
+import type { NvdAdvisoryLookup } from '@/lib/scanner/types/NvdLookup';
+import type { ScanResult } from '@/lib/scanner/types/ScanResult';
+
+import { createNvdService } from './NvdService';
+
+/**
+ * What a saved Report is: a scan's result and the document rendered from it,
+ * written together. Everything that writes a Report goes through here, and is
+ * handed a result only. The document is always the rendering of the result
+ * saved beside it, so the two cannot disagree.
+ *
+ * Reading a Report, and listing them, needs none of this: the repository is
+ * read directly.
+ */
+
+export interface RecheckedReport {
+  /** ISO 8601 date the Advisory data used was current as of. */
+  advisoriesAsOf: string;
+}
+
+export interface ReportService {
+  /** Renders the Report of a scan and saves it with the result. Answers with the Report's id. */
+  save: (result: ScanResult) => Promise<string>;
+  /**
+   * Re-checks a saved Report: matches the Detected Components the scan saved
+   * against Advisories as they are now, without visiting the Target, and
+   * replaces the result and the Report in place. The NVD is asked about each
+   * component in turn, so this takes a few seconds apiece.
+   *
+   * Answers null, having written nothing, when there is no such Report or it
+   * can no longer be read. Rejects when the Advisory data cannot be read.
+   */
+  recheck: (reportId: string) => Promise<RecheckedReport | null>;
+}
+
+export interface ReportServiceOptions {
+  /** Where Reports are kept. */
+  reports?: ReportRepository;
+  /** Reads the Retire.js data as it is now. */
+  loadAdvisories?: () => Promise<AdvisorySet>;
+  /** Asks the NVD about a product and version. */
+  lookUp?: NvdAdvisoryLookup;
+  now?: () => Date;
+}
+
+/** The NVD, asked with the key the environment holds when the question is put, not when the service was made. */
+const askNvd: NvdAdvisoryLookup = (cpeName, options) =>
+  createNvdService({ apiKey: nvdApiKey() }).lookup(cpeName, options);
+
+export const createReportService = ({
+  reports = createReportRepository(),
+  loadAdvisories = loadAdvisorySet,
+  lookUp = askNvd,
+  now = () => new Date(),
+}: ReportServiceOptions = {}): ReportService => ({
+  save: (result) => reports.save(result, renderReport(result)),
+
+  recheck: async (reportId) => {
+    const [saved, advisories] = await Promise.all([reports.readResult(reportId), loadAdvisories()]);
+
+    if (saved === null) {
+      return null;
+    }
+
+    const rechecked = await recheckResult(saved, {
+      advisories,
+      // Asked afresh, not from a recent kept answer: a re-check is for what was published since.
+      lookUp: (cpeName) => lookUp(cpeName, { afresh: true }),
+      now: now(),
+    });
+
+    await reports.replace(reportId, rechecked, renderReport(rechecked));
+
+    return { advisoriesAsOf: advisories.asOf };
+  },
+});

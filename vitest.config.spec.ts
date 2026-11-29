@@ -203,6 +203,7 @@ describe('the measured source set', () => {
       'src/lib/scanner/test-utils/pattern-samples.ts',
       'src/lib/services/ActiveScanService.ts',
       'src/lib/services/NvdService.ts',
+      'src/lib/services/ReportService.ts',
       'src/lib/services/ScanService.ts',
       'src/lib/utils.ts',
       'src/lib/validation/active-scan.ts',

@@ -1,180 +1,37 @@
 import { revalidatePath } from 'next/cache';
 
-import { loadAdvisorySet } from '@/lib/repositories/AdvisoryRepository';
-import type { Advisory } from '@/lib/scanner/types/AdvisorySet';
-import type { NvdAdvisoryLookup } from '@/lib/scanner/types/NvdLookup';
-import type { ScanResult } from '@/lib/scanner/types/ScanResult';
 import { beginScan, endScan } from '@/lib/services/ActiveScanService';
-import { createNvdService } from '@/lib/services/NvdService';
 
 import { recheckReport } from './recheck-report';
 
-const { readResult, replace } = vi.hoisted(() => ({ readResult: vi.fn(), replace: vi.fn() }));
+/**
+ * The action checks what it was sent, has the Report service re-check the
+ * Report, and says how that went. What a re-check does is the service's own
+ * spec (ReportService.spec.ts).
+ */
+
+const { recheck } = vi.hoisted(() => ({ recheck: vi.fn() }));
 
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
-vi.mock('@/lib/repositories/AdvisoryRepository', () => ({ loadAdvisorySet: vi.fn() }));
-vi.mock('@/lib/services/NvdService', () => ({ createNvdService: vi.fn() }));
-vi.mock('@/lib/repositories/ReportRepository', () => ({
-  createReportRepository: () => ({ readResult, replace }),
-}));
+vi.mock('@/lib/services/ReportService', () => ({ createReportService: () => ({ recheck }) }));
 
 const REPORT_ID = '20261114T100000123Z-example.com';
-const JQUERY_CPE = 'cpe:2.3:a:jquery:jquery:3.4.1:*:*:*:*:*:*:*';
-const RECHECKED_AT = '2027-03-02T09:30:00.000Z';
-const lookupInNvd = vi.fn<NvdAdvisoryLookup>();
-
-const nvdEntry = (id: string): Advisory => ({
-  summary: `Description of ${id}.`,
-  severity: 'Critical',
-  identifiers: [id],
-  references: [`https://nvd.nist.gov/vuln/detail/${id}`],
-  range: null,
-});
-
-const savedResult: ScanResult = {
-  enteredAddress: 'example.com',
-  target: 'https://example.com',
-  outcome: 'Complete',
-  outcomeDetail: null,
-  startedAt: '2026-11-14T10:00:00.123Z',
-  finishedAt: '2026-11-14T10:00:05.000Z',
-  scannedPages: [{ address: 'https://example.com/' }],
-  findings: [],
-  pageBudget: 25,
-  pagesAskedToAvoid: 0,
-  pagesNotLoaded: 0,
-  robotsFile: 'missing',
-  advisorySource: 'Retire.js repository',
-  advisoriesAsOf: '2026-11-11T21:21:53Z',
-  advisoriesRecheckedAt: null,
-  unexaminedScriptCount: 0,
-  detectedComponents: [{ name: 'jquery', version: '3.4.1', identifiedFrom: 'served-code', sightings: [] }],
-  checksPerformed: [],
-};
 
 describe('recheckReport', () => {
   beforeEach(() => {
-    vi.useFakeTimers({ now: new Date('2027-03-02T09:30:00.000Z') });
-    readResult.mockResolvedValue(savedResult);
-    replace.mockResolvedValue(undefined);
-    lookupInNvd.mockResolvedValue({ status: 'found', advisories: [], lookedUpAt: RECHECKED_AT });
-    vi.mocked(createNvdService).mockReturnValue({ lookup: lookupInNvd });
-    vi.mocked(loadAdvisorySet).mockResolvedValue({
-      sourceName: 'Retire.js repository',
-      asOf: '2027-03-01T00:00:00Z',
-      libraries: [
-        {
-          name: 'jquery',
-          signatures: { addressPatterns: [], fileNamePatterns: [], runtimeExpressions: [], contentPatterns: [] },
-          advisories: [
-            {
-              summary: 'XSS',
-              severity: 'High',
-              identifiers: ['CVE-2027-0001'],
-              references: [],
-              range: { below: '3.5.0' },
-            },
-          ],
-        },
-      ],
-    });
+    recheck.mockResolvedValue({ advisoriesAsOf: '2027-03-01T00:00:00Z' });
   });
 
-  afterEach(() => {
-    vi.useRealTimers();
-    vi.unstubAllEnvs();
+  it('has the Report it was asked about re-checked', async () => {
+    await recheckReport({ reportId: REPORT_ID });
+
+    expect(recheck).toHaveBeenCalledExactlyOnceWith(REPORT_ID);
   });
 
   it('says how current the Advisory data it was re-checked against is', async () => {
     await expect(recheckReport({ reportId: REPORT_ID })).resolves.toEqual({
       success: true,
       data: { advisoriesAsOf: '2027-03-01T00:00:00Z' },
-    });
-  });
-
-  it('saves the re-checked result and its regenerated Report under the same id', async () => {
-    await recheckReport({ reportId: REPORT_ID });
-
-    expect(replace).toHaveBeenCalledExactlyOnceWith(
-      REPORT_ID,
-      expect.objectContaining({
-        advisoriesRecheckedAt: '2027-03-02T09:30:00.000Z',
-        findings: [expect.objectContaining({ kind: 'component', component: 'jquery' })],
-      }),
-      expect.stringContaining('CVE-2027-0001')
-    );
-  });
-
-  describe('asking the NVD again', () => {
-    const recheckedResult = (): ScanResult => replace.mock.calls[0]?.[1] as ScanResult;
-
-    it('asks about each component the scan detected', async () => {
-      await recheckReport({ reportId: REPORT_ID });
-
-      expect(lookupInNvd.mock.calls.map(([cpeName]) => cpeName)).toEqual([JQUERY_CPE]);
-    });
-
-    it('adds an Advisory the NVD has listed since the scan, to the result and to its Report', async () => {
-      lookupInNvd.mockResolvedValue({
-        status: 'found',
-        advisories: [nvdEntry('CVE-2027-0002')],
-        lookedUpAt: RECHECKED_AT,
-      });
-
-      await recheckReport({ reportId: REPORT_ID });
-
-      expect([
-        recheckedResult().findings.flatMap((finding) => (finding.kind === 'component' ? finding.advisories : [])),
-        replace.mock.calls[0]?.[2],
-      ]).toEqual([
-        [
-          expect.objectContaining({ identifiers: ['CVE-2027-0002'] }),
-          expect.objectContaining({ identifiers: ['CVE-2027-0001'] }),
-        ],
-        expect.stringContaining('CVE-2027-0002'),
-      ]);
-    });
-
-    it('keeps what the NVD listed at the scan when it cannot be asked now', async () => {
-      const atScan = {
-        status: 'found' as const,
-        advisories: [nvdEntry('CVE-2026-0001')],
-        lookedUpAt: '2026-11-14T10:00:04.000Z',
-      };
-
-      readResult.mockResolvedValue({
-        ...savedResult,
-        detectedComponents: [
-          { name: 'jquery', version: '3.4.1', identifiedFrom: 'served-code', sightings: [], nvd: atScan },
-        ],
-      });
-      lookupInNvd.mockResolvedValue({ status: 'unavailable' });
-
-      await recheckReport({ reportId: REPORT_ID });
-
-      expect(recheckedResult().detectedComponents[0]?.nvd).toEqual(atScan);
-    });
-
-    it('asks the NVD afresh rather than reuse an answer it gave in the last week', async () => {
-      await recheckReport({ reportId: REPORT_ID });
-
-      expect(lookupInNvd.mock.calls.map(([, options]) => options)).toEqual([{ afresh: true }]);
-    });
-
-    it('passes on an NVD key set in the environment', async () => {
-      vi.stubEnv('NVD_API_KEY', 'placeholder-key');
-
-      await recheckReport({ reportId: REPORT_ID });
-
-      expect(createNvdService).toHaveBeenCalledExactlyOnceWith({ apiKey: 'placeholder-key' });
-    });
-
-    it('asks without a key when none is set', async () => {
-      vi.stubEnv('NVD_API_KEY', '');
-
-      await recheckReport({ reportId: REPORT_ID });
-
-      expect(createNvdService).toHaveBeenCalledExactlyOnceWith({ apiKey: undefined });
     });
   });
 
@@ -186,47 +43,55 @@ describe('recheckReport', () => {
 
   it.each([{ reportId: '../secret' }, { reportId: 7 }, null])('refuses the malformed request %j', async (input) => {
     await expect(recheckReport(input)).resolves.toEqual({ success: false, error: 'That is not a saved Report.' });
-    expect(readResult).not.toHaveBeenCalled();
+    expect(recheck).not.toHaveBeenCalled();
   });
 
-  // A scan and a re-check used to refuse each other, because each kept the NVD's pace only for itself.
-  // The lookup keeps it for both now.
-  describe('while a scan is running', () => {
+  // A scan and a re-check used to refuse each other. The NVD lookup keeps the pace for both now.
+  it('goes ahead while a scan is running', async () => {
+    beginScan('example.org');
+
+    const result = await recheckReport({ reportId: REPORT_ID });
+
+    endScan();
+    expect(result).toMatchObject({ success: true });
+  });
+
+  describe('when the Report no longer exists', () => {
     beforeEach(() => {
-      beginScan('example.org');
+      recheck.mockResolvedValue(null);
     });
 
-    afterEach(() => {
-      endScan();
+    it('says so', async () => {
+      await expect(recheckReport({ reportId: REPORT_ID })).resolves.toEqual({
+        success: false,
+        error: 'That Report could not be read, so it was not re-checked.',
+      });
     });
 
-    it('goes ahead all the same', async () => {
-      await expect(recheckReport({ reportId: REPORT_ID })).resolves.toMatchObject({ success: true });
-    });
-
-    it('re-checks the Report and replaces it', async () => {
+    it('does not refresh the list, which has not changed', async () => {
       await recheckReport({ reportId: REPORT_ID });
 
-      expect([lookupInNvd.mock.calls.length, replace.mock.calls.length]).toEqual([1, 1]);
+      expect(revalidatePath).not.toHaveBeenCalled();
     });
   });
 
-  it('says so when the Report no longer exists', async () => {
-    readResult.mockResolvedValue(null);
-
-    await expect(recheckReport({ reportId: REPORT_ID })).resolves.toEqual({
-      success: false,
-      error: 'That Report could not be read, so it was not re-checked.',
+  describe('when the re-check fails', () => {
+    beforeEach(() => {
+      recheck.mockRejectedValue(new Error('ENOENT /Users/someone/data'));
     });
-  });
 
-  it('leaves the saved Report alone and fails plainly when the Advisory data cannot be read', async () => {
-    vi.mocked(loadAdvisorySet).mockRejectedValue(new Error('ENOENT /Users/someone/data'));
-
-    await expect(recheckReport({ reportId: REPORT_ID })).resolves.toEqual({
-      success: false,
-      error: 'The Report could not be re-checked. Try again.',
+    // Internal error text can carry local paths.
+    it('fails plainly, passing on none of what went wrong inside', async () => {
+      await expect(recheckReport({ reportId: REPORT_ID })).resolves.toEqual({
+        success: false,
+        error: 'The Report could not be re-checked. Try again.',
+      });
     });
-    expect(replace).not.toHaveBeenCalled();
+
+    it('does not refresh the list', async () => {
+      await recheckReport({ reportId: REPORT_ID });
+
+      expect(revalidatePath).not.toHaveBeenCalled();
+    });
   });
 });
