@@ -45,15 +45,23 @@ pages the Target asks crawlers to avoid.
 _Avoid_: Pen test, attack, probe, audit
 
 **Detected Component**:
-Third-party software whose identity and version a Passive Scan established from
-the Target's responses. Software the Target runs but never reveals is not a
-Detected Component.
-_Avoid_: Package, dependency, library
+Third-party software, at a particular version, that a Passive Scan identified
+from the Target's responses in one of two ways: from the code the Target
+served, or from a version the Target reported about itself. Which of the two it
+was sets the Confidence of its Finding. Software the Target runs but never
+reveals is not a Detected Component.
+_Avoid_: Package, dependency, library, server software (as a separate kind)
 
 **Advisory**:
 A published record that specific versions of a piece of software contain a
 known vulnerability.
 _Avoid_: CVE, vulnerability record
+
+**Re-check**:
+Matching the Detected Components of a saved scan against Advisories again,
+without visiting the Target. It can find Advisories published since the scan.
+It cannot find a component the scan did not identify.
+_Avoid_: Rescan, refresh, update
 
 **Check**:
 A single named rule from the scanner's fixed catalogue that examines a Target's
