@@ -1,11 +1,9 @@
 import 'server-only';
 
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import * as path from 'node:path';
-
+import { createNvdAnswerRepository, type NvdAnswerRepository } from '@/lib/repositories/NvdAnswerRepository';
 import { compareExploitedThenSeverity } from '@/lib/scanner/most-serious-first';
 import { LOOKUP_UNAVAILABLE, type NvdAdvisoryLookup, type NvdLookup } from '@/lib/scanner/types/NvdLookup';
-import { type NvdCacheEntry, nvdCacheEntrySchema, nvdResponseSchema } from '@/lib/validation/nvd-response';
+import { type NvdCacheEntry, nvdResponseSchema } from '@/lib/validation/nvd-response';
 import { waitFor } from '@/lib/wait-for';
 
 /**
@@ -14,8 +12,6 @@ import { waitFor } from '@/lib/wait-for';
  * from the code it served. Only that product and version are sent; the
  * Target's address never is. Answers are kept in a local, git-ignored folder.
  */
-
-export const NVD_CACHE_DIRECTORY = path.join(process.cwd(), 'data', 'advisories', 'nvd-cache');
 
 const NVD_CVE_API = 'https://services.nvd.nist.gov/rest/json/cves/2.0';
 /** NVD's own recommendation, which also keeps well inside 5 requests per 30 seconds without a key. */
@@ -26,7 +22,8 @@ const CACHE_LIFETIME_MS = 7 * 24 * 60 * 60 * 1000;
 const PLAIN_APPLICATION_CPE = /^cpe:2\.3:a:[a-z0-9_.-]+:[a-z0-9_.-]+:[a-z0-9.]+(?::\*){7}$/;
 
 export interface NvdServiceOptions {
-  cacheDirectory?: string;
+  /** Where answers are kept between lookups. */
+  answers?: NvdAnswerRepository;
   /** Sent in the `apiKey` header when present. A lookup must work without one. */
   apiKey?: string;
   /**
@@ -44,18 +41,6 @@ export interface NvdService {
   lookup: NvdAdvisoryLookup;
 }
 
-const cacheFileFor = (cacheDirectory: string, cpeName: string): string =>
-  path.join(cacheDirectory, `${cpeName.replaceAll(':', '_').replaceAll('*', '-')}.json`);
-
-const readCache = async (cacheFile: string): Promise<NvdCacheEntry | null> => {
-  try {
-    return nvdCacheEntrySchema.parse(JSON.parse(await readFile(cacheFile, 'utf8')));
-  } catch {
-    // Missing, damaged or written by an older version: the same as having no copy.
-    return null;
-  }
-};
-
 const toLookup = ({ advisories, lookedUpAt }: NvdCacheEntry): NvdLookup => ({
   status: 'found',
   advisories,
@@ -63,7 +48,7 @@ const toLookup = ({ advisories, lookedUpAt }: NvdCacheEntry): NvdLookup => ({
 });
 
 export const createNvdService = ({
-  cacheDirectory = NVD_CACHE_DIRECTORY,
+  answers = createNvdAnswerRepository(),
   apiKey,
   alwaysAsk = false,
   fetch: request = fetch,
@@ -108,8 +93,7 @@ export const createNvdService = ({
         return LOOKUP_UNAVAILABLE;
       }
 
-      const cacheFile = cacheFileFor(cacheDirectory, cpeName);
-      const cached = await readCache(cacheFile);
+      const cached = await answers.read(cpeName);
       const isFresh = cached !== null && now().getTime() - new Date(cached.lookedUpAt).getTime() < CACHE_LIFETIME_MS;
 
       if (cached !== null && isFresh && !alwaysAsk) {
@@ -119,8 +103,7 @@ export const createNvdService = ({
       const asked = await askNvd(cpeName);
 
       if (asked !== null) {
-        await mkdir(cacheDirectory, { recursive: true });
-        await writeFile(cacheFile, JSON.stringify(asked, null, 2), 'utf8');
+        await answers.save(asked);
 
         return toLookup(asked);
       }

@@ -2,6 +2,8 @@ import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 
+import { createNvdAnswerRepository } from '@/lib/repositories/NvdAnswerRepository';
+
 import { createNvdService, type NvdServiceOptions } from './NvdService';
 
 const CPE = 'cpe:2.3:a:f5:nginx:1.18.0:*:*:*:*:*:*:*';
@@ -29,7 +31,13 @@ describe('NvdService', () => {
   let pause: ReturnType<typeof vi.fn<(milliseconds: number) => Promise<void>>>;
 
   const service = (overrides: Partial<NvdServiceOptions> = {}) =>
-    createNvdService({ cacheDirectory, fetch: fetchMock, pause, now: () => NOW, ...overrides });
+    createNvdService({
+      answers: createNvdAnswerRepository(cacheDirectory),
+      fetch: fetchMock,
+      pause,
+      now: () => NOW,
+      ...overrides,
+    });
 
   beforeEach(async () => {
     cacheDirectory = await mkdtemp(path.join(tmpdir(), 'nvd-'));
@@ -90,7 +98,7 @@ describe('NvdService', () => {
       });
 
       fetchMock.mockImplementation(() => Promise.resolve(answer([])));
-      const nvd = createNvdService({ cacheDirectory, fetch: fetchMock });
+      const nvd = createNvdService({ answers: createNvdAnswerRepository(cacheDirectory), fetch: fetchMock });
 
       await nvd.lookup(CPE);
       const result = await nvd.lookup('cpe:2.3:a:php:php:7.4.3:*:*:*:*:*:*:*');
@@ -186,14 +194,6 @@ describe('NvdService', () => {
 
       await expect(service().lookup(CPE)).resolves.toEqual(first);
       expect(fetchMock).toHaveBeenCalledOnce();
-    });
-
-    it('keeps one file per product and version, named safely', async () => {
-      fetchMock.mockResolvedValue(answer([]));
-
-      await service().lookup(CPE);
-
-      await expect(readdir(cacheDirectory)).resolves.toEqual(['cpe_2.3_a_f5_nginx_1.18.0_-_-_-_-_-_-_-.json']);
     });
 
     it('asks again once the local copy is more than a week old', async () => {
