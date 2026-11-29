@@ -167,6 +167,10 @@ pnpm run format               # Prettier write (format:check = no write)
   cannot reword a message on its own. For the tip commit, `git reset --soft
 HEAD~1` and commit again with the right message, then check the tree is
   unchanged. Count before writing a number into a commit message.
+- Verify and commit in separate commands, and read the verification's result
+  before committing. `set -e` does not stop every agent shell on a failed
+  check: a commit chained after a seeded test run went ahead with three
+  failing seeds.
 - Husky: **pre-commit** blocks `main`, runs gitleaks, lint-staged, and
   `vitest --changed`; **pre-push** requires up-to-date with `origin/main`,
   rejects WIP/`fixup!` commits, then runs the full gate — `pnpm run typecheck`,

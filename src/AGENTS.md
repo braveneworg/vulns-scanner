@@ -105,7 +105,9 @@ Deeper rules: [`src/app/AGENTS.md`](app/AGENTS.md) (UI, forms, styling),
   The default shuffle seed is fixed: run a new browser spec under several
   `VITEST_SEED` values, because twenty green runs with one seed say nothing
   about order. (Two certificate specs passed 40 runs and failed on the first
-  other seed.)
+  other seed.) The fixture Target closes the connection after every answer
+  for the same reason: a browser re-sends a request once when a connection
+  it was reusing dies, which made a request count depend on the spec before.
 - A function handed to the page (`page.evaluate`, `evaluateAll`) runs in
   Chromium, where coverage cannot see it and Node's rules do not apply. One
   that decides anything (a branch, a pattern, a limit) lives in a file of its
