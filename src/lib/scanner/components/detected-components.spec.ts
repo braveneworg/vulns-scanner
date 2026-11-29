@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import * as path from 'node:path';
 
+import { nvdCannotBeAsked as cannotBeAsked, nvdListing } from '@/lib/scanner/test-utils/nvd-lookups';
 import { buildObservation, headersWith } from '@/lib/scanner/test-utils/observation-fixture';
 import type { Advisory, Library } from '@/lib/scanner/types/AdvisorySet';
 import type { DetectedComponent } from '@/lib/scanner/types/DetectedComponent';
@@ -8,14 +9,15 @@ import type { ComponentFinding } from '@/lib/scanner/types/Finding';
 import type { NvdAdvisoryLookup, NvdLookup } from '@/lib/scanner/types/NvdLookup';
 
 import { contentPatternsOf, detectComponents, matchComponents, runtimeExpressionsOf } from './detected-components';
-import { NVD_PRODUCTS, NVD_SERVER_PRODUCTS } from './nvd-names';
+import { NVD_PRODUCTS, NVD_REPORTED_PRODUCTS } from './nvd-names';
 
 /**
  * Detected Components through their two steps. `detectComponents` turns
  * Observations into components, with no network. `matchComponents` asks the
  * NVD about each and reports the ones Advisories cover. Everything behind the
  * two (signatures, banners, NVD names, merging the sources) is specified here,
- * through them.
+ * through them. The two tables of NVD names are data, and are checked as data
+ * at the end.
  */
 
 const JQUERY_GLOBAL = '(window.jQuery || window.$).fn.jquery';
@@ -58,9 +60,6 @@ const HOME = 'https://example.com/';
 const pageWith = (overrides: Parameters<typeof buildObservation>[0]) =>
   buildObservation({ pageAddress: HOME, ...overrides });
 
-/** The NVD when it cannot be asked: a component keeps the answer it already carries. */
-const cannotBeAsked: NvdAdvisoryLookup = () => Promise.resolve({ status: 'unavailable' });
-
 /** The Findings for components matched against the Retire.js data and whatever NVD answer each carries. */
 const findingsOf = async (
   components: DetectedComponent[],
@@ -73,11 +72,17 @@ const componentsAfter = async (
   lookUp: NvdAdvisoryLookup
 ): Promise<DetectedComponent[]> => (await matchComponents(components, { libraries: [], lookUp })).components;
 
-/** The CPE name the NVD is asked by for a component identified from served code, or null when it is not asked. */
-const nameAskedBy = async ({ name, version }: { name: string; version: string }): Promise<string | null> => {
+/** The CPE name the NVD is asked about a component by, or null when it is not asked. */
+const nameAskedBy = async ({
+  name,
+  version,
+  identifiedFrom = 'served-code',
+}: Pick<DetectedComponent, 'name' | 'version'> & Partial<Pick<DetectedComponent, 'identifiedFrom'>>): Promise<
+  string | null
+> => {
   const lookUp = vi.fn<NvdAdvisoryLookup>(cannotBeAsked);
 
-  await matchComponents([{ name, version, identifiedFrom: 'served-code', sightings: [] }], { libraries: [], lookUp });
+  await matchComponents([{ name, version, identifiedFrom, sightings: [] }], { libraries: [], lookUp });
 
   return lookUp.mock.calls[0]?.[0] ?? null;
 };
@@ -480,14 +485,6 @@ describe('matchComponents', () => {
       identifiedFrom: 'self-report',
       sightings: [],
     });
-    const nameAskedAbout = async (component: DetectedComponent): Promise<string | null> => {
-      const lookUp = vi.fn<NvdAdvisoryLookup>(cannotBeAsked);
-
-      await matchComponents([component], { libraries: [], lookUp });
-
-      return lookUp.mock.calls[0]?.[0] ?? null;
-    };
-
     it.each([
       ['nginx', '1.18.0', 'cpe:2.3:a:f5:nginx:1.18.0:*:*:*:*:*:*:*'],
       ['Apache HTTP Server', '2.4.41', 'cpe:2.3:a:apache:http_server:2.4.41:*:*:*:*:*:*:*'],
@@ -497,8 +494,23 @@ describe('matchComponents', () => {
       // A server's version may end in one letter, which a library's may not.
       ['OpenSSL', '1.1.1f', 'cpe:2.3:a:openssl:openssl:1.1.1f:*:*:*:*:*:*:*'],
     ])('asks about %s %s as %s', async (name, version, cpeName) => {
-      expect(await nameAskedAbout(reported(name, version))).toBe(cpeName);
+      expect(await nameAskedBy(reported(name, version))).toBe(cpeName);
     });
+
+    // The name a banner's product is given and the name the NVD is asked by are kept in two places.
+    it.each(['Apache', 'nginx', 'openresty', 'Microsoft-IIS', 'PHP', 'OpenSSL', 'Python'])(
+      'has an NVD name for %s, as every product it knows by name must',
+      async (product) => {
+        const [component] = detectComponents(
+          [buildObservation({ pageAddress: HOME, headers: headersWith({ Server: `${product}/1.2.3` }) })],
+          []
+        );
+
+        expect(component === undefined ? null : await nameAskedBy(component)).toMatch(
+          /^cpe:2\.3:a:[a-z0-9_.:-]+:1\.2\.3:/
+        );
+      }
+    );
 
     it('does not ask about a product it has no NVD name for, and records that', async () => {
       const lookUp = vi.fn<NvdAdvisoryLookup>(cannotBeAsked);
@@ -511,7 +523,7 @@ describe('matchComponents', () => {
     it.each(['1.18.0:*:evil', '1..2', '1.1.1fg', '1.1f.1', ''])(
       'has no name for version %j, which a plain NVD name cannot hold',
       async (version) => {
-        expect(await nameAskedAbout(reported('nginx', version))).toBeNull();
+        expect(await nameAskedBy(reported('nginx', version))).toBeNull();
       }
     );
 
@@ -520,7 +532,7 @@ describe('matchComponents', () => {
     });
 
     it('does not take a library’s NVD name for a product the Target reported under the same name', async () => {
-      expect(await nameAskedAbout(reported('jquery', '3.4.1'))).toBeNull();
+      expect(await nameAskedBy(reported('jquery', '3.4.1'))).toBeNull();
     });
   });
 
@@ -632,10 +644,7 @@ describe('matchComponents', () => {
       identifiedFrom: 'self-report',
       sightings: [{ pageAddress: HOME, evidence: ['Server: nginx/1.18.0'] }],
     };
-    const listing =
-      (...advisories: Advisory[]): NvdAdvisoryLookup =>
-      () =>
-        Promise.resolve({ status: 'found', advisories, lookedUpAt: LOOKED_UP_AT });
+    const listing = nvdListing(LOOKED_UP_AT);
     const reportedFindings = async (
       component: DetectedComponent,
       lookUp: NvdAdvisoryLookup,
@@ -859,7 +868,7 @@ describe('the names the NVD files software under', () => {
 
   it('gives each a plain vendor and product, which is all the NVD lookup will send', () => {
     expect(
-      [...NVD_PRODUCTS.values(), ...NVD_SERVER_PRODUCTS.values()].filter(
+      [...NVD_PRODUCTS.values(), ...NVD_REPORTED_PRODUCTS.values()].filter(
         (product) => !/^[a-z0-9_.-]+:[a-z0-9_.-]+$/.test(product)
       )
     ).toEqual([]);

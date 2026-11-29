@@ -201,7 +201,7 @@ const describeRobots = ({ robotsFile, pagesAskedToAvoid }: ScanResult): string =
 };
 
 const DETECTION_LIMIT =
-  'Components are identified from the address a script is loaded from, from what the running page reports about itself, and from recognisable text inside script files. A component bundled in a form none of these recognise is not identified.';
+  'In the code the Target served, components are identified from the address a script is loaded from, from what the running page reports about itself, and from recognisable text inside script files. A component bundled in a form none of these recognise is not identified.';
 
 const describeUnexaminedScripts = (count: number): string => {
   if (count === 0) {
@@ -236,6 +236,9 @@ const describeSources = (result: ScanResult, advisorySource: string, advisoriesA
   }.`;
 
 const NO_ADVISORY_DATA = '<p>No Advisory data was used, so components were not matched against Advisories.</p>';
+/** Said instead when the Target reported components, which need no Advisory data and may well have been matched. */
+const NONE_FROM_SERVED_CODE =
+  '<p>No Advisory data was used, so no component could be identified from the code the Target served.</p>';
 
 /**
  * The components the Target reported about itself, as a group of their own
@@ -249,9 +252,12 @@ const renderReported = ({ detectedComponents }: ScanResult): string => {
   return reported.length === 0 ? '' : listComponents('Reported by the Target about itself (Unconfirmed):', reported);
 };
 
-/** The components identified from the code the Target served, and what limits that. */
-const renderServed = (result: ScanResult, advisorySource: string, advisoriesAsOf: string): string => {
-  const { advisoriesRecheckedAt, detectedComponents, unexaminedScriptCount } = result;
+/**
+ * The components identified from the code the Target served, with what that
+ * way of identifying them can miss. The limit is stated here, before anything
+ * the Target reported, because it is a limit of this way only.
+ */
+const renderFromServedCode = ({ detectedComponents, unexaminedScriptCount }: ScanResult): string => {
   const served = detectedComponents.filter(({ identifiedFrom }) => identifiedFrom === 'served-code');
   const components =
     served.length === 0
@@ -259,28 +265,28 @@ const renderServed = (result: ScanResult, advisorySource: string, advisoriesAsOf
       : listComponents('Identified from the code the Target served:', served);
 
   return `${components}
-  ${renderReported(result)}
   <p>${DETECTION_LIMIT}</p>
-  ${describeUnexaminedScripts(unexaminedScriptCount)}
-  <p>${describeSources(result, advisorySource, advisoriesAsOf)}</p>
-  ${advisoriesRecheckedAt === null ? '' : describeRecheck(advisoriesRecheckedAt, result)}`;
+  ${describeUnexaminedScripts(unexaminedScriptCount)}`;
 };
 
+/** Every Detected Component, in its two groups, with where their Advisories came from. */
 const renderComponentCoverage = (result: ScanResult): string => {
-  const { advisorySource, advisoriesAsOf } = result;
+  const { advisorySource, advisoriesAsOf, advisoriesRecheckedAt } = result;
+  const reported = renderReported(result);
 
   if (advisorySource !== null && advisoriesAsOf !== null) {
     return `<h3>Detected Components</h3>
-  ${renderServed(result, advisorySource, advisoriesAsOf)}`;
+  ${renderFromServedCode(result)}
+  ${reported}
+  <p>${describeSources(result, advisorySource, advisoriesAsOf)}</p>
+  ${advisoriesRecheckedAt === null ? '' : describeRecheck(advisoriesRecheckedAt, result)}`;
   }
 
-  const reported = renderReported(result);
-
-  // Without Advisory data no library can be recognised, but what a Target reports about itself still is.
+  // Without Advisory data nothing in served code can be recognised, but what a Target reports about itself still is.
   return reported === ''
     ? NO_ADVISORY_DATA
     : `<h3>Detected Components</h3>
-  ${NO_ADVISORY_DATA}
+  ${NONE_FROM_SERVED_CODE}
   ${reported}`;
 };
 

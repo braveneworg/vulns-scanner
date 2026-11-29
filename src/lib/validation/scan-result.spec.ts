@@ -1,3 +1,5 @@
+import type { ScanResult } from '@/lib/scanner/types/ScanResult';
+
 import { scanResultSchema } from './scan-result';
 
 /**
@@ -30,7 +32,11 @@ const weakness = {
 };
 
 /** A component Finding as it was saved before it recorded how its component was identified. */
-const earlierFinding = (component: string, version: string, confidence: 'Confirmed' | 'Unconfirmed') => ({
+const earlierFinding = (
+  component: string,
+  version: string,
+  confidence: 'Confirmed' | 'Unconfirmed'
+): Record<string, unknown> => ({
   kind: 'component',
   component,
   version,
@@ -40,7 +46,7 @@ const earlierFinding = (component: string, version: string, confidence: 'Confirm
   sightings: SIGHTINGS,
 });
 
-const earlierSoftware = (overrides: Record<string, unknown> = {}) => ({
+const earlierSoftware = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
   product: 'nginx',
   version: '1.18.0',
   distribution: null,
@@ -49,8 +55,8 @@ const earlierSoftware = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
-/** A result as a scan saved it before this change, with the given parts. */
-const earlier = (parts: Record<string, unknown> = {}) => ({
+/** A result as a scan saved it while server software was kept in a list of its own, with the given parts. */
+const earlier = (parts: Record<string, unknown> = {}): Record<string, unknown> => ({
   enteredAddress: 'example.com',
   target: 'https://example.com',
   outcome: 'Complete',
@@ -72,7 +78,7 @@ const earlier = (parts: Record<string, unknown> = {}) => ({
   ...parts,
 });
 
-const read = (saved: unknown) => scanResultSchema.parse(saved);
+const read = (saved: unknown): ScanResult => scanResultSchema.parse(saved);
 
 describe('scanResultSchema, reading a result saved in an earlier shape', () => {
   it('no longer carries a list of server software', () => {
@@ -162,6 +168,47 @@ describe('scanResultSchema, reading a result saved in an earlier shape', () => {
     ]);
   });
 
+  describe('when the file does not agree with itself, as an edited or damaged one may not', () => {
+    it('does not take a Confirmed Finding of the same name and version for the server software’s own', () => {
+      const saved = earlier({
+        serverSoftware: [earlierSoftware({ lookup: 'none', distribution: 'Ubuntu' })],
+        findings: [earlierFinding('nginx', '1.18.0', 'Confirmed')],
+      });
+      const { detectedComponents, findings } = read(saved);
+
+      expect([detectedComponents[0]?.sightings, 'distribution' in (findings[0] ?? {})]).toEqual([[], false]);
+    });
+
+    // The Advisories were kept only on the Finding. Without it, "the NVD listed none" would be untrue.
+    it('takes the NVD as not asked when a record says it listed Advisories and none were kept', () => {
+      const saved = earlier({ serverSoftware: [earlierSoftware({ lookup: 'advisories' })] });
+
+      expect(read(saved).detectedComponents.map((component) => component.nvd)).toEqual([{ status: 'unavailable' }]);
+    });
+
+    // A re-check rebuilds Findings from Detected Components, so a Finding with none would vanish at the next one.
+    it('makes a Detected Component for an Unconfirmed Finding saved with no record of its software', () => {
+      const saved = earlier({ findings: [earlierFinding('nginx', '1.18.0', 'Unconfirmed')] });
+
+      expect(read(saved).detectedComponents).toEqual([
+        {
+          name: 'nginx',
+          version: '1.18.0',
+          identifiedFrom: 'self-report',
+          sightings: SIGHTINGS,
+          // When the NVD was asked was not kept either; the scan's own end is the latest it can have been.
+          nvd: { status: 'found', advisories: [advisory], lookedUpAt: '2026-11-14T10:00:05.000Z' },
+        },
+      ]);
+    });
+
+    it('takes two records of one product and version as one component', () => {
+      const saved = earlier({ serverSoftware: [earlierSoftware(), earlierSoftware({ lookup: 'none' })] });
+
+      expect(read(saved).detectedComponents).toHaveLength(1);
+    });
+  });
+
   it('leaves a Weakness as it was saved', () => {
     expect(read(earlier({ findings: [weakness] })).findings).toEqual([weakness]);
   });
@@ -192,6 +239,13 @@ describe('scanResultSchema, reading a result saved in today’s shape', () => {
     const odd = { ...finding, identifiedFrom: 'served-code' };
 
     expect(read({ ...today, findings: [odd] }).findings).toMatchObject([{ identifiedFrom: 'served-code' }]);
+  });
+
+  // Not something a scan writes, but a file can lose a part: the Finding's component is put back, whole.
+  it('makes the Detected Component of a self-reported Finding that has lost it, distribution included', () => {
+    expect(read({ ...today, detectedComponents: [] }).detectedComponents).toMatchObject([
+      { name: 'nginx', version: '1.18.0', identifiedFrom: 'self-report', distribution: 'Ubuntu' },
+    ]);
   });
 
   it('refuses a component identified in a way it does not know', () => {

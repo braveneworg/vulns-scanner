@@ -7,13 +7,13 @@ import type { Identification } from '@/lib/scanner/types/Identification';
 import type { NvdAdvisoryLookup } from '@/lib/scanner/types/NvdLookup';
 import type { Observation } from '@/lib/scanner/types/Observation';
 
-import { detectAnnouncedSoftware } from './announced-software';
+import { detectFromSelfReport } from './from-self-report';
+import { detectFromServedCode } from './from-served-code';
 import { mergeAdvisories } from './merge-advisories';
 import { cpeNameOf } from './nvd-names';
-import { detectServedLibraries } from './served-libraries';
 import { isVersionInRange } from './version-compare';
 
-export { contentPatternsOf, runtimeExpressionsOf } from './served-libraries';
+export { contentPatternsOf, runtimeExpressionsOf } from './from-served-code';
 
 /**
  * Detected Components, in two steps.
@@ -40,8 +40,8 @@ const NOT_KNOWN: ComponentNvdLookup = { status: 'not-known' };
 
 /** Every Detected Component the Observations show: those identified from served code, then those the Target reported. */
 export const detectComponents = (observations: Observation[], libraries: Library[]): DetectedComponent[] => [
-  ...detectServedLibraries(observations, libraries),
-  ...detectAnnouncedSoftware(observations),
+  ...detectFromServedCode(observations, libraries),
+  ...detectFromSelfReport(observations),
 ];
 
 /**

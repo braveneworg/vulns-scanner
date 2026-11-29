@@ -78,28 +78,54 @@ const earlierServerSoftwareSchema = z.object({
 
 type EarlierServerSoftware = z.infer<typeof earlierServerSoftwareSchema>;
 type SavedFinding = z.infer<typeof findingSchema>;
-type SavedComponentFinding = Extract<SavedFinding, { kind: 'component' }>;
 
-const isSameSoftware =
-  ({ product, version }: EarlierServerSoftware) =>
-  (finding: SavedFinding): finding is SavedComponentFinding =>
-    finding.kind === 'component' && finding.component === product && finding.version === version;
+/**
+ * A Finding with how its component was identified. A result saved before that
+ * was recorded could only tell the two apart by Confidence, and this is the
+ * one place that still reads it that way.
+ */
+const withIdentification = (finding: SavedFinding): Finding =>
+  finding.kind === 'weakness'
+    ? finding
+    : {
+        ...finding,
+        identifiedFrom:
+          finding.identifiedFrom ?? (finding.confidence === 'Unconfirmed' ? 'self-report' : 'served-code'),
+      };
+
+const isSelfReported = (finding: Finding): finding is ComponentFinding =>
+  finding.kind === 'component' && finding.identifiedFrom === 'self-report';
+
+/** One record per product and version: a file that lists one twice describes it once. */
+const withoutRepeats = (software: EarlierServerSoftware[]): EarlierServerSoftware[] => [
+  ...new Map(software.map((record) => [`${record.product} ${record.version}`, record])).values(),
+];
+
+const findingFor = (
+  { product, version }: EarlierServerSoftware,
+  reported: ComponentFinding[]
+): ComponentFinding | undefined =>
+  reported.find((finding) => finding.component === product && finding.version === version);
 
 /**
  * What the NVD had answered about earlier-saved server software, as a
- * component carries it. The Advisories were kept only on its Finding.
+ * component carries it. The Advisories were kept only on its Finding: when a
+ * record says there were some and none are to be had, what the NVD listed is
+ * not known, which is not the same as its having listed nothing.
  */
 const earlierNvdAnswer = (
   { lookup, lookedUpAt }: EarlierServerSoftware,
-  finding: SavedComponentFinding | undefined
+  finding: ComponentFinding | undefined
 ): ComponentNvdLookup => {
   if (lookup === 'not-known') {
     return { status: 'not-known' };
   }
 
-  return lookup === 'unavailable' || lookedUpAt === null
+  const advisories = lookup === 'none' ? [] : finding?.advisories;
+
+  return lookup === 'unavailable' || lookedUpAt === null || advisories === undefined
     ? { status: 'unavailable' }
-    : { status: 'found', advisories: finding?.advisories ?? [], lookedUpAt };
+    : { status: 'found', advisories, lookedUpAt };
 };
 
 /**
@@ -107,8 +133,8 @@ const earlierNvdAnswer = (
  * seen was kept only on its Finding, so software no Advisory covered comes
  * back with no sightings.
  */
-const toDetectedComponent = (software: EarlierServerSoftware, findings: SavedFinding[]): DetectedComponent => {
-  const finding = findings.find(isSameSoftware(software));
+const toDetectedComponent = (software: EarlierServerSoftware, reported: ComponentFinding[]): DetectedComponent => {
+  const finding = findingFor(software, reported);
 
   return {
     name: software.product,
@@ -121,23 +147,68 @@ const toDetectedComponent = (software: EarlierServerSoftware, findings: SavedFin
 };
 
 /**
- * A Finding with how its component was identified. A result saved before that
- * was recorded could only tell the two apart by Confidence, and this is the
- * one place that still reads it that way.
+ * The Detected Component behind a Finding that was saved with none. A re-check
+ * rebuilds Findings from Detected Components, so without this the Finding
+ * would vanish at the next one. When the NVD was asked was not kept either;
+ * the scan's own end is the latest it can have been.
  */
-const withIdentification = (finding: SavedFinding, earlier: EarlierServerSoftware[]): Finding => {
-  if (finding.kind === 'weakness') {
+const componentBehind = (
+  { component, version, distribution, advisories, sightings }: ComponentFinding,
+  finishedAt: string
+): DetectedComponent => ({
+  name: component,
+  version,
+  identifiedFrom: 'self-report',
+  ...(distribution === undefined ? {} : { distribution }),
+  sightings,
+  nvd: { status: 'found', advisories, lookedUpAt: finishedAt },
+});
+
+/** The Finding with the distribution its earlier-saved record named, which the Report cautions about. */
+const withDistribution = (finding: Finding, software: EarlierServerSoftware[]): Finding => {
+  if (!isSelfReported(finding) || finding.distribution !== undefined) {
     return finding;
   }
 
-  const identifiedFrom =
-    finding.identifiedFrom ?? (finding.confidence === 'Unconfirmed' ? 'self-report' : 'served-code');
-  const distribution =
-    finding.distribution ?? earlier.find((software) => isSameSoftware(software)(finding))?.distribution ?? undefined;
-  const { distribution: _saved, ...rest } = finding;
-  const component: ComponentFinding = { ...rest, identifiedFrom };
+  const distribution = software.find((record) => findingFor(record, [finding]) !== undefined)?.distribution;
 
-  return distribution === undefined ? component : { ...component, distribution };
+  return distribution == null ? finding : { ...finding, distribution };
+};
+
+interface SavedComponents {
+  findings: SavedFinding[];
+  detectedComponents: DetectedComponent[];
+  serverSoftware: EarlierServerSoftware[];
+  finishedAt: string;
+}
+
+/**
+ * The Findings and Detected Components of a saved result in today's shape:
+ * every Finding says how its component was identified, and software a Target
+ * reported about itself is a Detected Component like any other.
+ */
+const inTodaysShape = ({
+  findings: saved,
+  detectedComponents,
+  serverSoftware,
+  finishedAt,
+}: SavedComponents): Pick<ScanResult, 'findings' | 'detectedComponents'> => {
+  const software = withoutRepeats(serverSoftware);
+  const findings = saved.map(withIdentification).map((finding) => withDistribution(finding, software));
+  const reported = findings.filter(isSelfReported);
+  const components = [...detectedComponents, ...software.map((record) => toDetectedComponent(record, reported))];
+  const hasComponent = ({ component, version }: ComponentFinding): boolean =>
+    components.some(
+      (known) => known.identifiedFrom === 'self-report' && known.name === component && known.version === version
+    );
+
+  return {
+    findings,
+    detectedComponents: [
+      ...components,
+      ...reported.filter((finding) => !hasComponent(finding)).map((finding) => componentBehind(finding, finishedAt)),
+    ],
+  };
 };
 
 /**
@@ -182,9 +253,5 @@ export const scanResultSchema: z.ZodType<ScanResult, unknown> = z
   })
   .transform(({ serverSoftware, findings, detectedComponents, ...result }): ScanResult => ({
     ...result,
-    findings: findings.map((finding) => withIdentification(finding, serverSoftware)),
-    detectedComponents: [
-      ...detectedComponents,
-      ...serverSoftware.map((software) => toDetectedComponent(software, findings)),
-    ],
+    ...inTodaysShape({ findings, detectedComponents, serverSoftware, finishedAt: result.finishedAt }),
   }));

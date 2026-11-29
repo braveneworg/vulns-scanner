@@ -78,10 +78,10 @@ export const NVD_PRODUCTS: ReadonlyMap<string, string> = new Map([
 ]);
 
 /**
- * The vendor and product the NVD files server software under, by the name a
- * component a Target reported about itself is given (`announced-software.ts`).
+ * The vendor and product the NVD files a component under when the Target
+ * reported it about itself, by the name it is given then (`from-self-report.ts`).
  */
-export const NVD_SERVER_PRODUCTS: ReadonlyMap<string, string> = new Map([
+export const NVD_REPORTED_PRODUCTS: ReadonlyMap<string, string> = new Map([
   ['Apache HTTP Server', 'apache:http_server'],
   ['nginx', 'f5:nginx'],
   ['OpenResty', 'openresty:openresty'],
@@ -94,13 +94,14 @@ export const NVD_SERVER_PRODUCTS: ReadonlyMap<string, string> = new Map([
 /** Real versions have three or four parts; one with more than eight is not worth sending. */
 const MAX_VERSION_PARTS = 8;
 const NUMBER = /^\d{1,9}$/;
-/** The last part of a version a server reports may end in one letter, as OpenSSL's do (`1.1.1f`). */
+/** The last part of a version a Target reports about itself may end in one letter, as OpenSSL's do (`1.1.1f`). */
 const NUMBER_AND_LETTER = /^\d{1,9}[a-z]?$/;
 
 /**
- * A version the NVD can be asked about by name: numbers and dots. A
- * pre-release or build suffix (`3.0.0-rc1`) is written differently in a CPE
- * name, so such a version is not asked about rather than asked about wrongly.
+ * A version the NVD can be asked about by name: numbers and dots, and for a
+ * version the Target reported, one letter at the end. A pre-release or build
+ * suffix (`3.0.0-rc1`) is written differently in a CPE name, so such a
+ * version is not asked about rather than asked about wrongly.
  */
 const isPlainVersion = (version: string, identifiedFrom: Identification): boolean => {
   const parts = version.split('.');
@@ -123,7 +124,7 @@ export const cpeNameOf = ({
   identifiedFrom,
 }: Pick<DetectedComponent, 'name' | 'version' | 'identifiedFrom'>): string | null => {
   // Which table names a component depends on how it was identified: the two kinds of name never mix.
-  const product = (identifiedFrom === 'self-report' ? NVD_SERVER_PRODUCTS : NVD_PRODUCTS).get(name);
+  const product = (identifiedFrom === 'self-report' ? NVD_REPORTED_PRODUCTS : NVD_PRODUCTS).get(name);
 
   return product === undefined || !isPlainVersion(version, identifiedFrom)
     ? null

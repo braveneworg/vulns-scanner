@@ -35,7 +35,7 @@ const scan = (banner: string, lookupNvdAdvisories?: NvdAdvisoryLookup): Promise<
     pause: () => Promise.resolve(),
   });
 
-describe('runScan server software', () => {
+describe('runScan, for components the Target reported about itself', () => {
   it('looks up the product and version a Target announced', async () => {
     const lookup = vi.fn<NvdAdvisoryLookup>(() => Promise.resolve(found()));
 
@@ -67,7 +67,7 @@ describe('runScan server software', () => {
     expect(findingNames(findings)).toEqual(['nginx@1.18.0', 'version-disclosed']);
   });
 
-  it('records what it found out about each piece of server software', async () => {
+  it('records what it found out about each component the Target reported', async () => {
     await expect(
       scan('Apache/2.4.41 (Ubuntu)', () => Promise.resolve(found(advisory('CVE-2020-0001', 'High'))))
     ).resolves.toMatchObject({
@@ -77,7 +77,7 @@ describe('runScan server software', () => {
           version: '2.4.41',
           identifiedFrom: 'self-report',
           distribution: 'Ubuntu',
-          nvd: { status: 'found', lookedUpAt: LOOKED_UP_AT },
+          nvd: { status: 'found', advisories: [{ identifiers: ['CVE-2020-0001'] }], lookedUpAt: LOOKED_UP_AT },
         },
       ],
     });
@@ -88,10 +88,17 @@ describe('runScan server software', () => {
 
     expect([
       findingNames(result.findings),
-      result.detectedComponents.map(({ name, version, nvd }) => ({ name, version, nvd })),
+      result.detectedComponents.map(({ name, version, distribution, nvd }) => ({ name, version, distribution, nvd })),
     ]).toEqual([
       ['version-disclosed'],
-      [{ name: 'nginx', version: '1.18.0', nvd: { status: 'found', advisories: [], lookedUpAt: LOOKED_UP_AT } }],
+      [
+        {
+          name: 'nginx',
+          version: '1.18.0',
+          distribution: undefined,
+          nvd: { status: 'found', advisories: [], lookedUpAt: LOOKED_UP_AT },
+        },
+      ],
     ]);
   });
 
@@ -128,7 +135,7 @@ describe('runScan server software', () => {
     });
   });
 
-  it('records no server software for a Target that announces none', async () => {
+  it('records no such component for a Target that reports none', async () => {
     await expect(scan('nginx')).resolves.toMatchObject({ detectedComponents: [] });
   });
 });

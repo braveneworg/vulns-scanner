@@ -290,6 +290,11 @@ describe('renderReport', () => {
       );
     });
 
+    // A result saved before where a reported component was seen was kept with it has none to show.
+    it('leaves out where it was seen when that was not saved', () => {
+      expect(textOf(buildResult({ findings: [{ ...apache, sightings: [] }] }))).not.toContain('Seen on');
+    });
+
     it('uses the singular for one Advisory', () => {
       const one = { ...apache, advisories: apache.advisories.slice(0, 1) };
 
@@ -529,24 +534,6 @@ describe('renderReport', () => {
       );
     });
 
-    // A re-check used to leave out what the Target reported about itself, and the Report said so.
-    it('names no component a re-check left out, since it leaves none out', () => {
-      const result = buildResult({
-        advisoriesRecheckedAt: '2027-03-02T09:30:00.000Z',
-        detectedComponents: [
-          {
-            name: 'nginx',
-            version: '1.18.0',
-            identifiedFrom: 'self-report',
-            sightings: [],
-            nvd: { status: 'found', advisories: [], lookedUpAt: '2027-03-02T09:29:58.000Z' },
-          },
-        ],
-      });
-
-      expect(textOf(result)).not.toContain('not looked up again');
-    });
-
     it('says nothing about a re-check when there has been none', () => {
       expect(textOf(buildResult())).not.toContain('re-checked');
     });
@@ -757,8 +744,24 @@ describe('renderReport', () => {
 
         expect(textOf(result)).toEqual(
           expect.stringMatching(
-            /Detected Components\s+Identified from the code the Target served:\s+jquery 3\.7\.1\s+Reported by the Target about itself \(Unconfirmed\):\s+nginx 1\.18\.0/
+            /Detected Components\s+Identified from the code the Target served:\s+jquery 3\.7\.1.*Reported by the Target about itself \(Unconfirmed\):\s+nginx 1\.18\.0/
           )
+        );
+      });
+
+      // What limits identification from served code says nothing about what a Target reports.
+      it('says what identification from served code can miss before it lists what the Target reported', () => {
+        expect(textOf(reported({ status: 'not-known' }))).toEqual(
+          expect.stringMatching(
+            /In the code the Target served, components are identified from .* is not identified\.\s+Reported by the Target about itself/
+          )
+        );
+      });
+
+      // CONTEXT.md: a Detected Component is not "server software" of a kind of its own.
+      it('keeps to the glossary’s words', () => {
+        expect(textOf(reported({ status: 'found', advisories: [listed], lookedUpAt: LOOKED_UP_AT }))).not.toMatch(
+          /server software/i
         );
       });
 
@@ -773,7 +776,7 @@ describe('renderReport', () => {
 
         expect(textOf(withoutData)).toEqual(
           expect.stringMatching(
-            /Detected Components\s+No Advisory data was used, so components were not matched against Advisories\.\s+Reported by the Target about itself \(Unconfirmed\):\s+nginx 1\.18\.0/
+            /Detected Components\s+No Advisory data was used, so no component could be identified from the code the Target served\.\s+Reported by the Target about itself \(Unconfirmed\):\s+nginx 1\.18\.0/
           )
         );
       });
@@ -795,9 +798,9 @@ describe('renderReport', () => {
           'nginx 1.18.0: the NVD could not be reached, so this version was not checked.',
         ],
         [
-          'has no name for the product',
+          'has no name for the product at that version',
           { status: 'not-known' },
-          'nginx 1.18.0: not checked, because the scanner has no NVD name for this product.',
+          'nginx 1.18.0: not checked, because the scanner has no NVD name for this product at this version.',
         ],
       ])('says what happened when the NVD %s', (_case, nvd, sentence) => {
         expect(textOf(reported(nvd))).toContain(sentence);

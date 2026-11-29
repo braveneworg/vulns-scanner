@@ -45,9 +45,8 @@ export interface RunScanOptions {
   signal?: AbortSignal;
   onProgress?: (progress: ScanProgress) => void;
   /**
-   * Asks the NVD which Advisories cover a product and version: server software
-   * a Target announced, and each Detected Component. Without it, neither is
-   * looked up there.
+   * Asks the NVD which Advisories cover a Detected Component's product and
+   * version. Without it, none is looked up there.
    */
   lookupNvdAdvisories?: NvdAdvisoryLookup;
 }

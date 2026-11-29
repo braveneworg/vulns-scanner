@@ -130,9 +130,9 @@ export const contentPatternsOf = (libraries: Library[]): string[] => [
 ];
 
 /**
- * Establishes which libraries, at which versions, the Target served. Each
- * library and version is one Detected Component, listing every Scanned Page
- * it was seen on.
+ * Establishes which software the Retire.js data knows, at which versions, the
+ * Target served. Each name and version is one Detected Component, listing
+ * every Scanned Page it was seen on.
  */
-export const detectServedLibraries = (observations: Observation[], libraries: Library[]): DetectedComponent[] =>
+export const detectFromServedCode = (observations: Observation[], libraries: Library[]): DetectedComponent[] =>
   libraries.flatMap((library) => detectLibrary(toMatcher(library), observations));

@@ -52,11 +52,11 @@ const softwareOnPage = (observation: Observation): DetectedComponent[] =>
   );
 
 /**
- * Reads the software a Target announced in its response headers. Each product
- * and version is one Detected Component, listing every Scanned Page that
- * showed it.
+ * Reads the software a Target reported about itself in its response headers.
+ * Each product and version is one Detected Component, listing every Scanned
+ * Page that showed it.
  */
-export const detectAnnouncedSoftware = (observations: Observation[]): DetectedComponent[] => {
+export const detectFromSelfReport = (observations: Observation[]): DetectedComponent[] => {
   const software = new Map<string, DetectedComponent>();
 
   for (const found of observations.flatMap(softwareOnPage)) {

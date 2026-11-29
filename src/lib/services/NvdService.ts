@@ -12,10 +12,9 @@ import { type NvdAnswer, nvdResponseSchema } from '@/lib/validation/nvd-response
 import { waitFor } from '@/lib/wait-for';
 
 /**
- * Looks up, in the NVD, the Advisories published for a product and version:
- * server software a Target announced, or a component the scan read from the
- * code it served. Only that product and version are sent; the Target's
- * address never is. Answers are kept locally, so a repeated lookup need not
+ * Looks up, in the NVD, the Advisories published for the product and version
+ * of a Detected Component. Only that product and version are sent; the
+ * Target's address never is. Answers are kept locally, so a repeated lookup need not
  * ask again.
  *
  * Everything the NVD asks of its callers is kept in here. A lookup may be

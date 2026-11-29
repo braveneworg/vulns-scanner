@@ -1,3 +1,4 @@
+import { nvdCannotBeAsked as cannotBeAsked, nvdListing } from '@/lib/scanner/test-utils/nvd-lookups';
 import { findingNames } from '@/lib/scanner/test-utils/observation-fixture';
 import type { Advisory, AdvisorySet } from '@/lib/scanner/types/AdvisorySet';
 import type { DetectedComponent } from '@/lib/scanner/types/DetectedComponent';
@@ -82,13 +83,7 @@ const savedResult: ScanResult = {
 const NOW = new Date('2027-03-02T09:30:00.000Z');
 const LOOKED_UP_AT = '2027-03-02T09:29:58.000Z';
 
-/** The NVD when it cannot be asked: each component keeps the answer the scan saved with it. */
-const cannotBeAsked: NvdAdvisoryLookup = () => Promise.resolve({ status: 'unavailable' });
-
-const listing =
-  (...advisories: Advisory[]): NvdAdvisoryLookup =>
-  () =>
-    Promise.resolve({ status: 'found', advisories, lookedUpAt: LOOKED_UP_AT });
+const listing = nvdListing(LOOKED_UP_AT);
 
 const recheck = (
   result: ScanResult,

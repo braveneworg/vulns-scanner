@@ -38,7 +38,7 @@ const describeNoAnswer = (status: 'unavailable' | 'not-known', identifiedFrom: I
 
   return status === 'unavailable'
     ? 'the NVD could not be reached, so this version was not checked.'
-    : 'not checked, because the scanner has no NVD name for this product.';
+    : 'not checked, because the scanner has no NVD name for this product at this version.';
 };
 
 /** What came of asking the NVD about one Detected Component. */
