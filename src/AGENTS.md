@@ -83,6 +83,23 @@ Deeper rules: [`src/app/AGENTS.md`](app/AGENTS.md) (UI, forms, styling),
   removed.
 - Target 90–95% coverage (exclude config, types, interfaces, generated code);
   don't regress the `COVERAGE_METRICS.md` baseline.
+- Specs that drive the real headless browser are named `*.browser.spec.ts`.
+  They run in the `browser` Vitest project, as part of `test:run` and of
+  coverage, against a fixture Target on 127.0.0.1
+  (`scanner/test-utils/fixture-target.ts`) — never a public host. Open the
+  browser with `openInstalledBrowser`, which fails with the install command
+  when the Chromium build is missing; a spec that skips there reads as a pass.
+  Mock `playwright-core` only for a fault a local Target cannot produce on
+  demand (a timeout, a navigation with no response, a body that cannot be
+  read).
+- Every spec in a file shares its fixture Targets, and tests run in shuffled
+  order, so a Target's request log and the browser's cookies carry over from
+  one spec to the next. Assert on the latest request, or on a path only that
+  spec asks for, and scope each cookie to the path of the page that sets it.
+  The default shuffle seed is fixed: run a new browser spec under several
+  `VITEST_SEED` values, because twenty green runs with one seed say nothing
+  about order. (Two certificate specs passed 40 runs and failed on the first
+  other seed.)
 
 ## Naming
 
