@@ -161,10 +161,12 @@ describe('the measured source set', () => {
       'src/lib/repositories/ReportRepository.ts',
       'src/lib/scanner/browser/browser-identity.ts',
       'src/lib/scanner/browser/browser-session.ts',
+      'src/lib/scanner/browser/form-addresses.ts',
       'src/lib/scanner/browser/load-failure.ts',
       'src/lib/scanner/browser/page-source.ts',
       'src/lib/scanner/browser/redirect-cookies.ts',
       'src/lib/scanner/browser/script-examination.ts',
+      'src/lib/scanner/browser/script-inspection.ts',
       'src/lib/scanner/checks/code-patterns.ts',
       'src/lib/scanner/checks/content-checks.ts',
       'src/lib/scanner/checks/cookie-checks.ts',
@@ -194,7 +196,11 @@ describe('the measured source set', () => {
       'src/lib/scanner/server/server-software.ts',
       'src/lib/scanner/test-utils/browser-identity-fixture.ts',
       'src/lib/scanner/test-utils/check-findings.ts',
+      'src/lib/scanner/test-utils/fixture-target.ts',
+      'src/lib/scanner/test-utils/inspection-fixture.ts',
+      'src/lib/scanner/test-utils/installed-browser.ts',
       'src/lib/scanner/test-utils/observation-fixture.ts',
+      'src/lib/scanner/test-utils/pattern-samples.ts',
       'src/lib/services/ActiveScanService.ts',
       'src/lib/services/NvdService.ts',
       'src/lib/services/ScanService.ts',
@@ -208,5 +214,47 @@ describe('the measured source set', () => {
       'src/lib/wait-for.ts',
       'src/proxy.ts',
     ]);
+  });
+});
+
+describe('projects', () => {
+  interface ProjectTest {
+    name?: unknown;
+    include?: string[];
+    exclude?: string[];
+    testTimeout?: number;
+    hookTimeout?: number;
+  }
+
+  const resolveProject = (name: string): ProjectTest => {
+    const projects = vitestConfig({ command: 'serve', mode: 'test' }).test?.projects ?? [];
+    const found = projects
+      .map((project): ProjectTest => (typeof project === 'object' && 'test' in project ? (project.test ?? {}) : {}))
+      .find((project) => project.name === name);
+
+    if (found === undefined) {
+      throw new Error(`vitest.config.ts has no project named ${name}`);
+    }
+
+    return found;
+  };
+
+  // Specs that drive the real headless browser against a local fixture Target.
+  // They are part of `vitest run`, so the gate and the coverage report include
+  // them; a project of their own is what lets them have a different timeout.
+  it('runs the specs that drive the real headless browser in a project of their own', () => {
+    expect(resolveProject('browser').include).toEqual(['**/*.browser.spec.ts']);
+  });
+
+  it('gives each of them, and their setup, longer than a unit test gets', () => {
+    const { testTimeout, hookTimeout } = resolveProject('browser');
+
+    expect({ testTimeout, hookTimeout }).toEqual({ testTimeout: 30_000, hookTimeout: 30_000 });
+  });
+
+  // `**/*.spec.ts` matches `*.browser.spec.ts` too. Without the exclusion every
+  // browser spec would run twice, once of them with a unit test's five seconds.
+  it('keeps them out of the node project', () => {
+    expect(resolveProject('node').exclude).toContain('**/*.browser.spec.ts');
   });
 });

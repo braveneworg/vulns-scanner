@@ -30,3 +30,12 @@ export const CHROME_IDENTITY: BrowserIdentity = {
   },
   navigationAccept: NAVIGATION_ACCEPT,
 };
+
+/**
+ * What a Target must receive from a scan in `User-Agent`: Chrome's own product
+ * token, which gives only the major version, and nothing that says headless.
+ */
+export const SENT_AS_CHROME = /^(?!.*Headless).* Chrome\/\d+\.0\.0\.0 /;
+
+/** The same for the `sec-ch-ua` client hint: the Google Chrome brand, and no headless one. */
+export const BRANDED_AS_CHROME = /^(?!.*Headless).*"Google Chrome";v="\d+"/;

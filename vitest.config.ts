@@ -20,7 +20,7 @@ const htmlDomParserClient = require.resolve('html-dom-parser/lib/client/html-to-
 // aliases above can't redirect html-dom-parser to its DOM-friendly client build
 // and the CJS→ESM (`domhandler`) boundary crashes. The same applies to any
 // native addon (`sharp` and friends), which vmThreads cannot reliably load.
-// Add a project alongside the two below, scoped tightly to those spec files:
+// Add a project alongside the ones below, scoped tightly to those spec files:
 //
 //   { extends: true, test: { name: 'jsdom-forks', environment: 'happy-dom',
 //     pool: 'forks', include: ['**/my-parser.spec.tsx'] } }
@@ -49,12 +49,13 @@ export default defineConfig((): ViteUserConfig => {
       root: import.meta.dirname,
       silent: withCoverage ? false : 'passed-only', // Silence test output when not collecting coverage
       name: packageJson.name,
-      // Use Vitest 4 workspace projects to split .spec.ts (node) and .spec.tsx
-      // (happy-dom). Pure TypeScript spec files run in the lightweight Node
-      // environment; skipping DOM init saves 1–3s wall clock. The .spec.ts files
-      // that DO need DOM opt back in via a `// @vitest-environment jsdom` comment
-      // at the top (jsdom is retained for those explicit opt-ins, which is why
-      // setupTests.ts still carries its jsdom-specific shims).
+      // Use Vitest 4 workspace projects to split .spec.ts (node), .spec.tsx
+      // (happy-dom) and .browser.spec.ts (browser, see below). Pure TypeScript
+      // spec files run in the lightweight Node environment; skipping DOM init
+      // saves 1–3s wall clock. The .spec.ts files that DO need DOM opt back in
+      // via a `// @vitest-environment jsdom` comment at the top (jsdom is
+      // retained for those explicit opt-ins, which is why setupTests.ts still
+      // carries its jsdom-specific shims).
       //
       // Every project below declares its own `environment`, so there is no root
       // `environment` key: projects replace root test discovery entirely, and a
@@ -66,7 +67,24 @@ export default defineConfig((): ViteUserConfig => {
             name: 'node',
             environment: 'node',
             include: ['**/*.spec.ts'],
+            exclude: ['**/node_modules/**', '**/*.browser.spec.ts'],
+          },
+        },
+        // Specs that drive the real headless browser against a fixture Target
+        // on 127.0.0.1 (`*.browser.spec.ts`). They run with every `vitest run`
+        // and count toward coverage like any other spec; the project exists
+        // only so that loading real pages gets more than a unit test's five
+        // seconds. They need the Chromium build `playwright-core` installs,
+        // and fail with the install command when it is missing.
+        {
+          extends: true,
+          test: {
+            name: 'browser',
+            environment: 'node',
+            include: ['**/*.browser.spec.ts'],
             exclude: ['**/node_modules/**'],
+            testTimeout: 30_000,
+            hookTimeout: 30_000,
           },
         },
         {

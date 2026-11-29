@@ -135,7 +135,7 @@ Versions track `package.json` — update this block when they change.
 ```bash
 pnpm run dev                  # Dev server (Turbopack), bound to 127.0.0.1 — see below
 pnpm run build                # Production build (webpack)
-pnpm run test:run             # Unit tests once (test = watch mode)
+pnpm run test:run             # All specs once, real-browser ones included (test = watch mode)
 pnpm run typegen              # Generate .next/types (PageProps, LayoutProps, …)
 pnpm run typecheck            # next typegen && tsc --noEmit
 pnpm run lint                 # oxlint check + auto-fix (--max-warnings 0)
@@ -159,6 +159,14 @@ with another `--hostname`.
 - Never commit or push to `main`; never bypass hooks with `--no-verify`; never
   add AI attribution / `Co-authored-by` lines. Atomic commits when working
   autonomously.
+- pre-commit refuses a commit with nothing staged, so `git commit --amend`
+  cannot reword a message on its own. For the tip commit, `git reset --soft
+HEAD~1` and commit again with the right message, then check the tree is
+  unchanged. Count before writing a number into a commit message.
+- Verify and commit in separate commands, and read the verification's result
+  before committing. `set -e` does not stop every agent shell on a failed
+  check: a commit chained after a seeded test run went ahead with three
+  failing seeds.
 - Husky: **pre-commit** blocks `main`, runs gitleaks, lint-staged, and
   `vitest --changed`; **pre-push** requires up-to-date with `origin/main`,
   rejects WIP/`fixup!` commits, then runs the full gate — `pnpm run typecheck`,
