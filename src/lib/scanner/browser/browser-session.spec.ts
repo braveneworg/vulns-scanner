@@ -569,6 +569,33 @@ describe('openBrowserSession', () => {
       return page;
     };
 
+    it('gives a page 30 seconds to finish loading', async () => {
+      const { page } = launchWith();
+      const { loadPage } = await openBrowserSession();
+
+      await loadPage('https://example.com/');
+
+      expect(page.goto).toHaveBeenCalledExactlyOnceWith('https://example.com/', {
+        waitUntil: 'load',
+        timeout: 30_000,
+      });
+    });
+
+    it('reports a page that did not load in that time as unreachable', async () => {
+      const page = buildPage();
+
+      page.goto.mockRejectedValue(
+        Object.assign(new Error('page.goto: Timeout 30000ms exceeded.'), { name: 'TimeoutError' })
+      );
+      launchWith(page);
+      const { loadPage } = await openBrowserSession();
+
+      await expect(loadPage('https://example.com/')).resolves.toEqual({
+        kind: 'unreachable',
+        reason: 'The address did not answer in time.',
+      });
+    });
+
     it('does not try again', async () => {
       const { page } = launchWith(unansweredPage('ERR_CONNECTION_REFUSED'));
       const { loadPage } = await openBrowserSession();
