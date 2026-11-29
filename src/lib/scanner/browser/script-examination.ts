@@ -7,8 +7,6 @@ import type { Observation } from '@/lib/scanner/types/Observation';
 import { readUnseenSource } from './page-source';
 import { inspectScript, type ScriptFindings, type ScriptPatterns } from './script-inspection';
 
-export type { ScriptPatterns } from './script-inspection';
-
 /**
  * Looking inside the script files a page loads: for libraries bundled into
  * them, for secrets, for unsafe code, and for a pointer to a source map. The

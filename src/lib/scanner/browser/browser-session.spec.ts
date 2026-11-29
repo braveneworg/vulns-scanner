@@ -54,21 +54,6 @@ const RUNTIME_ANSWERS = new Map<string, unknown>([
   ['window.Vue.version', 42],
 ]);
 
-/**
- * A form as the page sees it. A field named `action` hides the form's own
- * `action` property, so that property is the field here, as it is in a browser.
- */
-const form = (actionAttribute: string | null) => ({
-  action: { name: 'action' },
-  baseURI: 'https://www.example.com/home',
-  getAttribute: (name: string) => (name === 'action' ? actionAttribute : null),
-});
-
-const DEFAULT_FORMS = [form('http://www.example.com/login'), form('/search')];
-
-/** The page's forms. A test may replace them; they are put back after each test. */
-const forms = [...DEFAULT_FORMS];
-
 /** What an empty page holds besides the text a visitor reads. */
 const EMPTY_PAGE = '<html>\n<head>\n<body>';
 
@@ -79,9 +64,10 @@ const EMPTY_PAGE = '<html>\n<head>\n<body>';
  */
 const unseen: { source: string | Error | null } = { source: EMPTY_PAGE };
 
+/** The fake page has no forms: where a form submits to is specified in form-addresses.spec.ts. */
 const elementsFor = (selector: string): object[] => {
   if (selector.startsWith('form')) {
-    return forms;
+    return [];
   }
 
   return selector.startsWith('script') ? scripts : anchors;
@@ -196,7 +182,6 @@ const launchWith = (page: FakePage = buildPage()) => {
 describe('openBrowserSession', () => {
   afterEach(() => {
     unseen.source = EMPTY_PAGE;
-    forms.splice(0, forms.length, ...DEFAULT_FORMS);
   });
 
   it('launches a headless browser', async () => {
@@ -342,32 +327,7 @@ describe('openBrowserSession', () => {
     });
   });
 
-  // What a page's markup is recorded as is tested against a real page, in
-  // browser-session.page-markup.browser.spec.ts. Two of those specs are kept
-  // here as well: where a form submits to is worked out by a function that
-  // runs inside the page, where coverage cannot see it, and running it in this
-  // process is what keeps its branches measured.
-  describe('recording what the remaining Checks need', () => {
-    it('records the page’s own address for a form with no action, which is where it submits', async () => {
-      forms.splice(0, forms.length, form(null));
-      launchWith();
-      const { loadPage } = await openBrowserSession();
-
-      await expect(loadPage('https://example.com/')).resolves.toMatchObject({
-        observation: { formActions: ['https://www.example.com/home'] },
-      });
-    });
-
-    it('leaves out a form whose action is not an address', async () => {
-      forms.splice(0, forms.length, form('http://['), form('/search'));
-      launchWith();
-      const { loadPage } = await openBrowserSession();
-
-      await expect(loadPage('https://example.com/')).resolves.toMatchObject({
-        observation: { formActions: ['https://www.example.com/search'] },
-      });
-    });
-
+  describe('recording the text a visitor sees', () => {
     it('records no text for a page whose body cannot be read', async () => {
       const page = buildPage();
 

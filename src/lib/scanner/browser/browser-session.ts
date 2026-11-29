@@ -13,15 +13,19 @@ import type { ScanBrowser } from '@/lib/scanner/types/ScanBrowser';
 import type { SecretPattern } from '@/lib/scanner/types/SecretPattern';
 
 import { type BrowserIdentity, navigationHeaders, presentAsChrome, readChromeIdentity } from './browser-identity';
+import { submitAddresses } from './form-addresses';
 import { describeLoadFailure, type LoadFailure } from './load-failure';
 import { readRedirectCookies } from './redirect-cookies';
-import { examineScripts, hasScriptPatterns, type ScriptExamination, type ScriptPatterns } from './script-examination';
+import { examineScripts, hasScriptPatterns, type ScriptExamination } from './script-examination';
+import type { ScriptPatterns } from './script-inspection';
 
 /**
- * The only module that touches the headless browser (ADR 0003). Its job is to
- * turn an address into an Observation. Every request it makes looks like
- * Google Chrome's (see `browser-identity.ts`), and it never retries a page
- * that did not answer (ADR 0001).
+ * The only module that touches the headless browser. Its job is to turn an
+ * address into an Observation, so that Checks and component detection stay
+ * functions over Observations and are tested without a browser. Every request
+ * it makes looks like Google Chrome's (see `browser-identity.ts`), and it
+ * never retries a page that did not answer: a Target that refuses a Passive
+ * Scan is reported as it answered, not asked again.
  */
 
 const NAVIGATION_TIMEOUT_MS = 30_000;
@@ -157,20 +161,6 @@ type PageMarkup = Pick<
   | 'hasPasswordField'
   | 'visibleText'
 >;
-
-/**
- * Where each form submits to. It runs inside the page, so it must stand alone.
- * A form's `action` property cannot be trusted for this: a field named
- * `action`, which many forms have, takes its place. The attribute is read
- * instead and resolved as the browser would; a form with none submits to the
- * page's own address.
- */
-const submitAddresses = (forms: (SVGElement | HTMLElement)[]): string[] =>
-  forms.flatMap((form) => {
-    const action = form.getAttribute('action') ?? '';
-
-    return URL.canParse(action, form.baseURI) ? [new URL(action, form.baseURI).href] : [];
-  });
 
 /**
  * Reads what the Checks need from the loaded page. `href` and `src` read as
