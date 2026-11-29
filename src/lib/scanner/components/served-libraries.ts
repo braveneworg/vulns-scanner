@@ -1,15 +1,11 @@
-import { mostSeriousFirst } from '@/lib/scanner/most-serious-first';
 import type { Library } from '@/lib/scanner/types/AdvisorySet';
 import type { DetectedComponent } from '@/lib/scanner/types/DetectedComponent';
-import type { ComponentFinding } from '@/lib/scanner/types/Finding';
 import type { Observation } from '@/lib/scanner/types/Observation';
 
-import { mergeAdvisories } from './merge-advisories';
-import { isVersionInRange } from './version-compare';
-
 /**
- * Component detection reads Observations only (ADR 0003). Signatures come
- * from the advisory data, which the project vendors and validates; what they
+ * Identifying components from the code a Target served. It reads Observations
+ * only, so it needs no browser and no network. Signatures come from the
+ * advisory data, which the project vendors and validates; what they
  * are matched against — script addresses and values a page reported — is
  * text the Target supplied. Addresses are length-capped before any pattern
  * runs, and a value only counts if it looks like a version.
@@ -104,7 +100,12 @@ const detectLibrary = (matcher: LibraryMatcher, observations: Observation[]): De
 
   for (const observation of observations) {
     for (const [version, evidence] of versionsOnPage(matcher, observation)) {
-      const component = components.get(version) ?? { name: matcher.name, version, sightings: [] };
+      const component = components.get(version) ?? {
+        name: matcher.name,
+        version,
+        identifiedFrom: 'served-code' as const,
+        sightings: [],
+      };
 
       component.sightings.push({ pageAddress: observation.pageAddress, evidence });
       components.set(version, component);
@@ -133,37 +134,5 @@ export const contentPatternsOf = (libraries: Library[]): string[] => [
  * library and version is one Detected Component, listing every Scanned Page
  * it was seen on.
  */
-export const detectComponents = (observations: Observation[], libraries: Library[]): DetectedComponent[] =>
+export const detectServedLibraries = (observations: Observation[], libraries: Library[]): DetectedComponent[] =>
   libraries.flatMap((library) => detectLibrary(toMatcher(library), observations));
-
-/**
- * One Finding per Detected Component that has matching Advisories — never one
- * per Advisory (ADR 0004). The Advisories are those the Retire.js data says
- * cover its version, together with those the NVD listed when the scan asked.
- * These are Confirmed: the version was read from what the Target served, not
- * from a banner it reported about itself.
- */
-export const componentFindings = (components: DetectedComponent[], libraries: Library[]): ComponentFinding[] =>
-  components.flatMap(({ name, version, sightings, nvd }): ComponentFinding[] => {
-    const fromRetire = libraries
-      .filter((library) => library.name === name)
-      .flatMap((library) => library.advisories)
-      .filter(({ range }) => range !== null && isVersionInRange(version, range));
-    // Known exploited first, so the most serious is not always the first listed.
-    const advisories = mergeAdvisories(fromRetire, nvd?.status === 'found' ? nvd.advisories : []);
-    const [mostSerious] = mostSeriousFirst(advisories);
-
-    return mostSerious === undefined
-      ? []
-      : [
-          {
-            kind: 'component',
-            component: name,
-            version,
-            severity: mostSerious.severity,
-            confidence: 'Confirmed',
-            advisories,
-            sightings,
-          },
-        ];
-  });

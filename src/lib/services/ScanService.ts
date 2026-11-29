@@ -1,13 +1,11 @@
 import 'server-only';
 
 import { CHECK_CATALOGUE, runChecks } from '@/lib/scanner/checks/run-checks';
-import { componentFindings, detectComponents } from '@/lib/scanner/components/detect-components';
-import { lookUpComponents } from '@/lib/scanner/components/look-up-components';
+import { detectComponents, matchComponents } from '@/lib/scanner/components/detected-components';
 import { crawlableLinks } from '@/lib/scanner/crawl/page-links';
 import { isCrawlAllowed, parseRobotsRules, type RobotsRules } from '@/lib/scanner/crawl/robots-rules';
 import { detectBlock } from '@/lib/scanner/detect-block';
 import { mostSeriousFirst } from '@/lib/scanner/most-serious-first';
-import { examineServerSoftware } from '@/lib/scanner/server/examine-server-software';
 import type { AdvisorySet, Library } from '@/lib/scanner/types/AdvisorySet';
 import { LOOKUP_UNAVAILABLE, type NvdAdvisoryLookup } from '@/lib/scanner/types/NvdLookup';
 import type { Observation } from '@/lib/scanner/types/Observation';
@@ -268,7 +266,6 @@ type Examination = Pick<
   | 'robotsFile'
   | 'detectedComponents'
   | 'unexaminedScriptCount'
-  | 'serverSoftware'
   | 'checksPerformed'
 >;
 
@@ -286,8 +283,10 @@ const examineTarget = async (
   const crawl = await crawlFrom(startCrawlContext({ ...entryObservation, plainHttp }, robots, scan.entry), scan);
   // Cancelling the scan cancels the lookup it is waiting on; the ones after it then answer at once.
   const lookUp: NvdAdvisoryLookup = (cpeName) => scan.lookupNvdAdvisories(cpeName, { signal: scan.signal });
-  const components = await lookUpComponents(detectComponents(crawl.observations, scan.libraries), lookUp);
-  const server = await examineServerSoftware(crawl.observations, lookUp);
+  const { components, findings } = await matchComponents(detectComponents(crawl.observations, scan.libraries), {
+    libraries: scan.libraries,
+    lookUp,
+  });
 
   scan.signal?.throwIfAborted();
 
@@ -295,16 +294,11 @@ const examineTarget = async (
     outcome: crawl.outcome,
     outcomeDetail: crawl.outcomeDetail,
     scannedPages: crawl.observations.map(({ pageAddress }) => ({ address: pageAddress })),
-    findings: mostSeriousFirst([
-      ...componentFindings(components, scan.libraries),
-      ...server.findings,
-      ...runChecks(crawl.observations),
-    ]),
+    findings: mostSeriousFirst([...findings, ...runChecks(crawl.observations)]),
     pagesAskedToAvoid: crawl.pagesAskedToAvoid,
     pagesNotLoaded: crawl.pagesNotLoaded,
     robotsFile: robots.status,
     detectedComponents: components,
-    serverSoftware: server.records,
     unexaminedScriptCount: new Set(crawl.observations.flatMap(({ unexaminedScripts }) => unexaminedScripts)).size,
     checksPerformed: CHECK_CATALOGUE.map(({ title }) => title),
   };
@@ -337,7 +331,6 @@ export const runScan = async (options: RunScanOptions): Promise<ScanResult> => {
     advisoriesAsOf: scan.advisoriesAsOf,
     advisoriesRecheckedAt: null,
     unexaminedScriptCount: 0,
-    serverSoftware: [],
     detectedComponents: [],
   };
   const load = await loadEntryPage(entry, browser.loadPage);

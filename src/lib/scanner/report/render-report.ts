@@ -1,6 +1,5 @@
 import 'server-only';
 
-import { isServerSoftwareFinding } from '@/lib/scanner/components/finding-source';
 import type { VersionRange } from '@/lib/scanner/components/version-compare';
 import { compareVersions } from '@/lib/scanner/components/version-compare';
 import { compareSeverity } from '@/lib/scanner/most-serious-first';
@@ -19,7 +18,7 @@ import {
   nvdAnsweredForComponents,
   renderNvdNotice,
 } from './render-nvd';
-import { renderServerCoverage, renderServerSoftware } from './render-server-software';
+import { renderSelfReported } from './render-self-reported';
 import { escapeHtml, renderAdvisoryList, renderFindingArticle } from './report-parts';
 import { REPORT_STYLES } from './report-styles';
 
@@ -132,13 +131,13 @@ const renderComponent = ({
   <p><strong>What to do:</strong> ${whatToDo(escapeHtml(component), advisories)}</p>`,
   });
 
-const renderFinding = (finding: Finding, result: ScanResult): string => {
+const renderFinding = (finding: Finding): string => {
   if (finding.kind === 'weakness') {
     return renderWeakness(finding);
   }
 
-  // Server software a Target announced is worded differently from a component read from served code.
-  return isServerSoftwareFinding(finding) ? renderServerSoftware(finding, result) : renderComponent(finding);
+  // A component the Target reported about itself is worded differently from one identified from served code.
+  return finding.identifiedFrom === 'self-report' ? renderSelfReported(finding) : renderComponent(finding);
 };
 
 const NOT_A_CLEAN_BILL =
@@ -172,9 +171,7 @@ const renderFindings = (result: ScanResult): string => {
   <h2>Findings</h2>
   ${partialNote}
   ${renderCounts(findings)}
-  ${sortFindings(findings)
-    .map((finding) => renderFinding(finding, result))
-    .join('\n')}
+  ${sortFindings(findings).map(renderFinding).join('\n')}
 </section>`;
 };
 
@@ -216,52 +213,75 @@ const describeUnexaminedScripts = (count: number): string => {
   return `<p>${files} too large or too slow to look inside, so a component bundled there, a secret or unsafe code in ${count === 1 ? 'it' : 'them'} would be missed.</p>`;
 };
 
-/**
- * A re-check matches the components read from served code against newer
- * Retire.js data and asks the NVD about them again. It does not ask about
- * server software, so what the Report says about that stays as of the scan.
- */
+/** A re-check matches every Detected Component again, however it was identified, and asks the NVD about each. */
 const describeRecheck = (recheckedAt: string, result: ScanResult): string =>
-  `<p>Findings for components identified from the code the Target served were re-checked on ${escapeHtml(formatScanDate(recheckedAt))} without visiting the Target again.${
+  `<p>Findings for Detected Components were re-checked on ${escapeHtml(formatScanDate(recheckedAt))} without visiting the Target again.${
     askedNvdAboutComponents(result)
       ? ' Each component was looked up in the NVD again. The date given for it above is that of the answer used, which is an earlier one when the NVD could not be asked.'
       : ''
-  }${
-    result.serverSoftware.length > 0
-      ? ' Server software the Target announced was not looked up again: what the Report says about it is as of the scan.'
-      : ''
   }</p>`;
 
-const describeComponent = ({ name, version, nvd }: DetectedComponent): string =>
-  `${escapeHtml(name)} ${escapeHtml(version)}${nvd === undefined ? '' : `: ${describeComponentLookup(nvd)}`}`;
+const describeComponent = ({ name, version, identifiedFrom, nvd }: DetectedComponent): string =>
+  `${escapeHtml(name)} ${escapeHtml(version)}${nvd === undefined ? '' : `: ${describeComponentLookup(nvd, identifiedFrom)}`}`;
+
+const listComponents = (label: string, components: DetectedComponent[]): string =>
+  `<p>${label}</p>
+  <ul>
+    ${components.map((component) => `<li>${describeComponent(component)}</li>`).join('\n    ')}
+  </ul>`;
 
 const describeSources = (result: ScanResult, advisorySource: string, advisoriesAsOf: string): string =>
   `Advisories came from the ${escapeHtml(advisorySource)}, current as of ${escapeHtml(formatScanDate(advisoriesAsOf))}${
     nvdAnsweredForComponents(result) ? ', and from the NVD on the date given for each component' : ''
   }.`;
 
-const renderComponentCoverage = (result: ScanResult): string => {
-  const { advisorySource, advisoriesAsOf, advisoriesRecheckedAt, detectedComponents, unexaminedScriptCount } = result;
+const NO_ADVISORY_DATA = '<p>No Advisory data was used, so components were not matched against Advisories.</p>';
 
-  if (advisorySource === null || advisoriesAsOf === null) {
-    return '<p>No Advisory data was used, so components were not matched against Advisories.</p>';
-  }
+/**
+ * The components the Target reported about itself, as a group of their own
+ * marked Unconfirmed, or nothing when it reported none. They are kept apart
+ * from those identified from served code so that a reader never takes a claim
+ * for an observation.
+ */
+const renderReported = ({ detectedComponents }: ScanResult): string => {
+  const reported = detectedComponents.filter(({ identifiedFrom }) => identifiedFrom === 'self-report');
 
+  return reported.length === 0 ? '' : listComponents('Reported by the Target about itself (Unconfirmed):', reported);
+};
+
+/** The components identified from the code the Target served, and what limits that. */
+const renderServed = (result: ScanResult, advisorySource: string, advisoriesAsOf: string): string => {
+  const { advisoriesRecheckedAt, detectedComponents, unexaminedScriptCount } = result;
+  const served = detectedComponents.filter(({ identifiedFrom }) => identifiedFrom === 'served-code');
   const components =
-    detectedComponents.length === 0
-      ? '<p>No third-party components were identified.</p>'
-      : `<ul>
-    ${detectedComponents.map((component) => `<li>${describeComponent(component)}</li>`).join('\n    ')}
-  </ul>`;
+    served.length === 0
+      ? `<p>${detectedComponents.length === 0 ? 'No third-party components were identified.' : 'No components were identified from the code the Target served.'}</p>`
+      : listComponents('Identified from the code the Target served:', served);
 
-  const recheckNote = advisoriesRecheckedAt === null ? '' : describeRecheck(advisoriesRecheckedAt, result);
-
-  return `<h3>Detected Components</h3>
-  ${components}
+  return `${components}
+  ${renderReported(result)}
   <p>${DETECTION_LIMIT}</p>
   ${describeUnexaminedScripts(unexaminedScriptCount)}
   <p>${describeSources(result, advisorySource, advisoriesAsOf)}</p>
-  ${recheckNote}`;
+  ${advisoriesRecheckedAt === null ? '' : describeRecheck(advisoriesRecheckedAt, result)}`;
+};
+
+const renderComponentCoverage = (result: ScanResult): string => {
+  const { advisorySource, advisoriesAsOf } = result;
+
+  if (advisorySource !== null && advisoriesAsOf !== null) {
+    return `<h3>Detected Components</h3>
+  ${renderServed(result, advisorySource, advisoriesAsOf)}`;
+  }
+
+  const reported = renderReported(result);
+
+  // Without Advisory data no library can be recognised, but what a Target reports about itself still is.
+  return reported === ''
+    ? NO_ADVISORY_DATA
+    : `<h3>Detected Components</h3>
+  ${NO_ADVISORY_DATA}
+  ${reported}`;
 };
 
 /** What the scan set out to examine and did not: pages past the Page Budget, and pages that did not load. */
@@ -293,7 +313,6 @@ const renderCoverage = (result: ScanResult): string => {
     ${scannedPages.map(({ address }) => `<li class="address">${escapeHtml(address)}</li>`).join('\n    ')}
   </ul>
   ${renderComponentCoverage(result)}
-  ${renderServerCoverage(result)}
   ${renderNvdNotice(result)}
   <h3>Checks performed</h3>
   <ul>

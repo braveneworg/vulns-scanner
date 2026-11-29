@@ -48,8 +48,7 @@ const savedResult: ScanResult = {
   advisoriesAsOf: '2026-11-11T21:21:53Z',
   advisoriesRecheckedAt: null,
   unexaminedScriptCount: 0,
-  serverSoftware: [],
-  detectedComponents: [{ name: 'jquery', version: '3.4.1', sightings: [] }],
+  detectedComponents: [{ name: 'jquery', version: '3.4.1', identifiedFrom: 'served-code', sightings: [] }],
   checksPerformed: [],
 };
 
@@ -145,7 +144,9 @@ describe('recheckReport', () => {
 
       readResult.mockResolvedValue({
         ...savedResult,
-        detectedComponents: [{ name: 'jquery', version: '3.4.1', sightings: [], nvd: atScan }],
+        detectedComponents: [
+          { name: 'jquery', version: '3.4.1', identifiedFrom: 'served-code', sightings: [], nvd: atScan },
+        ],
       });
       lookupInNvd.mockResolvedValue({ status: 'unavailable' });
 

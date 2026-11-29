@@ -71,13 +71,13 @@ describe('runScan server software', () => {
     await expect(
       scan('Apache/2.4.41 (Ubuntu)', () => Promise.resolve(found(advisory('CVE-2020-0001', 'High'))))
     ).resolves.toMatchObject({
-      serverSoftware: [
+      detectedComponents: [
         {
-          product: 'Apache HTTP Server',
+          name: 'Apache HTTP Server',
           version: '2.4.41',
+          identifiedFrom: 'self-report',
           distribution: 'Ubuntu',
-          lookup: 'advisories',
-          lookedUpAt: LOOKED_UP_AT,
+          nvd: { status: 'found', lookedUpAt: LOOKED_UP_AT },
         },
       ],
     });
@@ -86,16 +86,19 @@ describe('runScan server software', () => {
   it('makes no Finding when NVD lists nothing for the version, and records that', async () => {
     const result = await scan('nginx/1.18.0', () => Promise.resolve(found()));
 
-    expect([findingNames(result.findings), result.serverSoftware]).toEqual([
+    expect([
+      findingNames(result.findings),
+      result.detectedComponents.map(({ name, version, nvd }) => ({ name, version, nvd })),
+    ]).toEqual([
       ['version-disclosed'],
-      [{ product: 'nginx', version: '1.18.0', distribution: null, lookup: 'none', lookedUpAt: LOOKED_UP_AT }],
+      [{ name: 'nginx', version: '1.18.0', nvd: { status: 'found', advisories: [], lookedUpAt: LOOKED_UP_AT } }],
     ]);
   });
 
   it('completes the scan when the lookup could not be made, and records that', async () => {
     await expect(scan('nginx/1.18.0', () => Promise.resolve({ status: 'unavailable' }))).resolves.toMatchObject({
       outcome: 'Complete',
-      serverSoftware: [{ product: 'nginx', lookup: 'unavailable', lookedUpAt: null }],
+      detectedComponents: [{ name: 'nginx', nvd: { status: 'unavailable' } }],
     });
   });
 
@@ -103,7 +106,7 @@ describe('runScan server software', () => {
     const lookup = vi.fn<NvdAdvisoryLookup>(() => Promise.resolve(found()));
 
     await expect(scan('SimpleHTTP/0.6', lookup)).resolves.toMatchObject({
-      serverSoftware: [{ product: 'SimpleHTTP', version: '0.6', lookup: 'not-known', lookedUpAt: null }],
+      detectedComponents: [{ name: 'SimpleHTTP', version: '0.6', nvd: { status: 'not-known' } }],
     });
     expect(lookup).not.toHaveBeenCalled();
   });
@@ -121,11 +124,11 @@ describe('runScan server software', () => {
 
   it('records the software as not looked up when no lookup is configured', async () => {
     await expect(scan('nginx/1.18.0')).resolves.toMatchObject({
-      serverSoftware: [{ product: 'nginx', lookup: 'unavailable' }],
+      detectedComponents: [{ name: 'nginx', nvd: { status: 'unavailable' } }],
     });
   });
 
   it('records no server software for a Target that announces none', async () => {
-    await expect(scan('nginx')).resolves.toMatchObject({ serverSoftware: [] });
+    await expect(scan('nginx')).resolves.toMatchObject({ detectedComponents: [] });
   });
 });

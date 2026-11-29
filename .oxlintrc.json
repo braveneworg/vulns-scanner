@@ -269,7 +269,8 @@
     },
     {
       "files": [
-        "src/lib/scanner/components/detect-components.ts",
+        "src/lib/scanner/components/served-libraries.ts",
+        "src/lib/scanner/components/detected-components.spec.ts",
         "src/lib/scanner/browser/script-inspection.ts",
         "src/lib/scanner/checks/code-patterns.spec.ts",
         "src/lib/scanner/checks/secret-patterns.spec.ts"

@@ -3,7 +3,6 @@ import type { Finding } from './Finding';
 import type { Outcome } from './Outcome';
 import type { RobotsFileStatus } from './RobotsFileStatus';
 import type { ScannedPage } from './ScannedPage';
-import type { ServerSoftwareRecord } from './ServerSoftwareRecord';
 
 /**
  * The structured result of one scan. It is saved beside the Report so the
@@ -30,15 +29,14 @@ export interface ScanResult {
   robotsFile: RobotsFileStatus;
   /** Name of the Advisory data used, or null when components were not checked. */
   advisorySource: string | null;
-  /** ISO 8601 date that data was current as of. Every Report states it (ADR 0004). */
+  /** ISO 8601 date that data was current as of. Every Report states it, so a reader can tell how old it is. */
   advisoriesAsOf: string | null;
   /** When the saved result was last matched against newer Advisory data, or null if never. */
   advisoriesRecheckedAt: string | null;
   /** Script files that were too large or too slow to look inside for bundled libraries. */
   unexaminedScriptCount: number;
-  /** Every component the scan identified, whether or not an Advisory matches it. */
+  /** Every component the scan identified, however it was identified and whether or not an Advisory covers it. */
   detectedComponents: DetectedComponent[];
-  serverSoftware: ServerSoftwareRecord[];
   /** Titles of the Checks this scan ran, for the Coverage Statement. */
   checksPerformed: string[];
 }
