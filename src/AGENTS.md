@@ -89,9 +89,15 @@ Deeper rules: [`src/app/AGENTS.md`](app/AGENTS.md) (UI, forms, styling),
   (`scanner/test-utils/fixture-target.ts`) — never a public host. Open the
   browser with `openInstalledBrowser`, which fails with the install command
   when the Chromium build is missing; a spec that skips there reads as a pass.
-  Mock `playwright-core` only for a fault a local Target cannot produce on
-  demand (a timeout, a navigation with no response, a body that cannot be
-  read).
+  Mock `playwright-core` only for what a fixture Target cannot stage: a fault
+  (a timeout, a navigation with no response, a body that cannot be read), the
+  plain-HTTP question, which is always asked on port 80, or something the
+  module's interface never shows, such as whether a tab was closed.
+- In a browser spec, open the browser before anything else and return the
+  clean-up from `beforeAll`: where the browser is missing, the only failure
+  shown is then the one with the install command. For a Target that does not
+  answer, serve `HANG_UP`; a closed Target's port can be handed to another
+  spec's Target.
 - Every spec in a file shares its fixture Targets, and tests run in shuffled
   order, so a Target's request log and the browser's cookies carry over from
   one spec to the next. Assert on the latest request, or on a path only that
@@ -101,11 +107,12 @@ Deeper rules: [`src/app/AGENTS.md`](app/AGENTS.md) (UI, forms, styling),
   about order. (Two certificate specs passed 40 runs and failed on the first
   other seed.)
 - A function handed to the page (`page.evaluate`, `evaluateAll`) runs in
-  Chromium, where coverage cannot see it and Node's rules do not apply. Keep
-  it in a file of its own, standing alone (no imports, no outer variables),
-  and give it two kinds of spec: one that calls it as the plain function it is
-  and rebuilds it from its own text, as `script-inspection.spec.ts` does, and
-  browser specs for what only Chromium can show. A pattern the browser
+  Chromium, where coverage cannot see it and Node's rules do not apply. One
+  that decides anything (a branch, a pattern, a limit) lives in a file of its
+  own, standing alone (no imports, no outer variables), with two kinds of
+  spec: one that calls it as the plain function it is and rebuilds it from
+  its own text, as `script-inspection.spec.ts` does, and browser specs for
+  what only Chromium can show. A pattern the browser
   compiles is held to its samples in both engines
   (`shipped-patterns.browser.spec.ts`): add the sample to
   `scanner/test-utils/`, not to one spec.
