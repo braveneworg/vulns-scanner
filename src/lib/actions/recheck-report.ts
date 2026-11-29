@@ -10,7 +10,6 @@ import { createReportRepository } from '@/lib/repositories/ReportRepository';
 import { lookUpComponents } from '@/lib/scanner/components/look-up-components';
 import { recheckResult } from '@/lib/scanner/components/recheck-result';
 import { renderReport } from '@/lib/scanner/report/render-report';
-import { beginRecheck, endRecheck, getActiveScan } from '@/lib/services/ActiveScanService';
 import { createNvdService } from '@/lib/services/NvdService';
 import { recheckReportInputSchema } from '@/lib/validation/scan-result';
 
@@ -23,8 +22,6 @@ export type RecheckReportResult = { success: true; data: RecheckedReport } | { s
 
 const MESSAGES = {
   invalid: 'That is not a saved Report.',
-  scanning: 'A scan is running. Re-check this Report when it has finished.',
-  rechecking: 'Another Report is being re-checked. Try again when it has finished.',
   unreadable: 'That Report could not be read, so it was not re-checked.',
   failed: 'The Report could not be re-checked. Try again.',
 } as const;
@@ -36,23 +33,14 @@ const MESSAGES = {
  * NVD, which is asked about each one in turn and so takes a few seconds apiece.
  * Server software the Target announced is not looked up again.
  *
- * It refuses while a scan or another re-check is running. Each paces its own
- * requests to the NVD, and together they would ask faster than the NVD
- * allows, losing answers from both.
+ * It may run while a scan or another re-check does: the lookup keeps the
+ * NVD's pace for all of them, so each only takes longer.
  */
 export const recheckReport = async (input: unknown): Promise<RecheckReportResult> => {
   const parsedInput = recheckReportInputSchema.safeParse(input);
 
   if (!parsedInput.success) {
     return { success: false, error: MESSAGES.invalid };
-  }
-
-  if (getActiveScan() !== null) {
-    return { success: false, error: MESSAGES.scanning };
-  }
-
-  if (!beginRecheck()) {
-    return { success: false, error: MESSAGES.rechecking };
   }
 
   const { reportId } = parsedInput.data;
@@ -80,7 +68,5 @@ export const recheckReport = async (input: unknown): Promise<RecheckReportResult
   } catch {
     // Internal error text can carry local paths, so only a fixed message leaves the server.
     return { success: false, error: MESSAGES.failed };
-  } finally {
-    endRecheck();
   }
 };
