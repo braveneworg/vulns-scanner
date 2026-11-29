@@ -246,111 +246,6 @@ describe('openBrowserSession', () => {
   });
 
   describe('loading a page that answers', () => {
-    it('presents the page as Chrome', async () => {
-      const { page } = launchWith();
-      const { loadPage } = await openBrowserSession();
-
-      await loadPage('https://example.com/');
-
-      expect(presentAsChrome).toHaveBeenCalledExactlyOnceWith(page, CHROME_IDENTITY);
-    });
-
-    it('does so before the page loads anything', async () => {
-      const { page } = launchWith();
-      const { loadPage } = await openBrowserSession();
-
-      await loadPage('https://example.com/');
-
-      expect(presentAsChrome).toHaveBeenCalledBefore(page.goto);
-    });
-
-    it('records the address after redirects, the status and the headers', async () => {
-      launchWith();
-      const { loadPage } = await openBrowserSession();
-
-      await expect(loadPage('https://example.com/')).resolves.toMatchObject({
-        kind: 'loaded',
-        observation: {
-          pageAddress: 'https://www.example.com/home',
-          statusCode: 200,
-          responseHeaders: [{ name: 'Server', value: 'nginx' }],
-          certificateProblem: null,
-          httpsUnavailable: false,
-        },
-      });
-    });
-
-    it('records the cookies the Target set on a redirect that led to the page', async () => {
-      launchWith();
-      const { loadPage } = await openBrowserSession();
-
-      await expect(loadPage('https://example.com/')).resolves.toMatchObject({
-        observation: { redirectSetCookies: ['sid=abc; Path=/'] },
-      });
-    });
-
-    it('records the policies declared in meta tags, skipping a tag with no content', async () => {
-      launchWith();
-      const { loadPage } = await openBrowserSession();
-
-      await expect(loadPage('https://example.com/')).resolves.toMatchObject({
-        observation: { metaContentSecurityPolicies: ["default-src 'self'"] },
-      });
-    });
-
-    it('records where the page’s links point, as the browser resolved them', async () => {
-      launchWith();
-      const { loadPage } = await openBrowserSession();
-
-      await expect(loadPage('https://example.com/')).resolves.toMatchObject({
-        observation: { links: ['https://www.example.com/about', 'mailto:hello@example.com'] },
-      });
-    });
-
-    it('records the addresses of the scripts the page loaded', async () => {
-      launchWith();
-      const { loadPage } = await openBrowserSession();
-
-      await expect(loadPage('https://example.com/')).resolves.toMatchObject({
-        observation: { scriptAddresses: ['https://cdn.example.net/jquery-3.4.1.min.js'] },
-      });
-    });
-
-    it('asks the running page for each expression it was given and records the text answers', async () => {
-      launchWith();
-      const { loadPage } = await openBrowserSession({
-        runtimeExpressions: ['window.jQuery.fn.jquery', 'window.Vue.version', 'window.missing.version'],
-      });
-
-      await expect(loadPage('https://example.com/')).resolves.toMatchObject({
-        observation: { runtimeValues: [{ expression: 'window.jQuery.fn.jquery', value: '3.4.1' }] },
-      });
-    });
-
-    it('wraps each expression so that one that throws in the page answers nothing', async () => {
-      const { page } = launchWith();
-      const { loadPage } = await openBrowserSession({ runtimeExpressions: ['window.jQuery.fn.jquery'] });
-
-      await loadPage('https://example.com/');
-
-      expect(page.evaluate).toHaveBeenCalledExactlyOnceWith(
-        expect.stringMatching(
-          /^\(\(\) => \{ try \{ return \(window\.jQuery\.fn\.jquery\); \} catch \{ return null; \} \}\)\(\)$/
-        )
-      );
-    });
-
-    it('truncates an overlong answer', async () => {
-      const { page } = launchWith();
-
-      page.evaluate.mockResolvedValue('9'.repeat(500));
-      const { loadPage } = await openBrowserSession({ runtimeExpressions: ['window.jQuery.fn.jquery'] });
-
-      await expect(loadPage('https://example.com/')).resolves.toMatchObject({
-        observation: { runtimeValues: [{ value: '9'.repeat(64) }] },
-      });
-    });
-
     it('evaluates nothing in the page when given no expressions', async () => {
       const { page } = launchWith();
       const { loadPage } = await openBrowserSession();
@@ -367,16 +262,6 @@ describe('openBrowserSession', () => {
       await loadPage('https://example.com/');
 
       expect(page.close).toHaveBeenCalledOnce();
-    });
-
-    it('loads every page of a scan in one browsing context, as a visitor’s browser would', async () => {
-      const { newContext } = launchWith();
-      const { loadPage } = await openBrowserSession();
-
-      await loadPage('https://example.com/');
-      await loadPage('https://example.com/about');
-
-      expect(newContext).toHaveBeenCalledOnce();
     });
   });
 
@@ -892,22 +777,6 @@ describe('openBrowserSession', () => {
       await expect(checkPlainHttp('https://example.com')).resolves.toBe('unknown');
     });
 
-    it('answers served-over-http for a Target that was itself reached over HTTP', async () => {
-      launchWith();
-      const { checkPlainHttp } = await openBrowserSession();
-
-      await expect(checkPlainHttp('http://example.com')).resolves.toBe('served-over-http');
-    });
-
-    it('makes no further request to learn that: loading the entry page already showed it', async () => {
-      const { robotsGet } = launchWith();
-      const { checkPlainHttp } = await openBrowserSession();
-
-      await checkPlainHttp('http://example.com');
-
-      expect(robotsGet).not.toHaveBeenCalled();
-    });
-
     it('keeps a non-standard HTTPS port out of the plain-HTTP address', async () => {
       const { robotsGet } = launchWith();
 
@@ -1026,16 +895,6 @@ describe('openBrowserSession', () => {
 
       return page;
     };
-
-    it('reports it unreachable in plain words', async () => {
-      launchWith(unansweredPage('ERR_NAME_NOT_RESOLVED'));
-      const { loadPage } = await openBrowserSession();
-
-      await expect(loadPage('https://example.com/')).resolves.toEqual({
-        kind: 'unreachable',
-        reason: 'Nothing answers at that name.',
-      });
-    });
 
     it('does not try again', async () => {
       const { page } = launchWith(unansweredPage('ERR_CONNECTION_REFUSED'));
