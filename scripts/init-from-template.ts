@@ -273,6 +273,22 @@ const replaceTitleAndLead = (lines: readonly string[], meta: ProjectMeta): strin
 };
 
 /**
+ * The README's licence line: the licence's SPDX identifier, then who holds the
+ * copyright (`MPL-2.0 © Ada Lovelace`). The identifier is kept, whichever
+ * licence it is. Some licences, the MPL among them, name no copyright holder
+ * in their own text, so this line is where one is named.
+ */
+const LICENCE_LINE = /^([A-Za-z0-9.+-]+) © .*$/;
+const LICENCE_HEADING = '## License';
+
+/** True for a line of the README's licence section: after its heading and before the next one. */
+const isUnderLicenceHeading = (lines: string[], index: number): boolean => {
+  const heading = lines.lastIndexOf(LICENCE_HEADING, index);
+
+  return heading !== -1 && !lines.slice(heading + 1, index + 1).some((line) => line.startsWith('#'));
+};
+
+/**
  * Rewrite README.md for the new project.
  *
  * Replaces the H1 and the lead paragraph, drops the section documenting this
@@ -290,7 +306,9 @@ export const rewriteReadme = (content: string, meta: ProjectMeta): string => {
 
   return (
     retitled
-      .map((line) => (line.startsWith('MIT © ') ? `MIT © ${attribution}` : line))
+      .map((line, index, lines) =>
+        isUnderLicenceHeading(lines, index) ? line.replace(LICENCE_LINE, `$1 © ${attribution}`) : line
+      )
       .join('\n')
       // Dropping lines can leave a run of blank lines behind; collapse any run
       // of three or more down to the single blank line Prettier would keep.
@@ -299,7 +317,8 @@ export const rewriteReadme = (content: string, meta: ProjectMeta): string => {
 };
 
 /**
- * Rewrite the LICENSE copyright line for the new project.
+ * Rewrite the LICENSE copyright line for the new project. A licence whose
+ * text has no such line is left as it is.
  *
  * @param content Raw LICENSE text.
  * @param meta Resolved project metadata.
