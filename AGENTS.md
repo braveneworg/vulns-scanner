@@ -195,7 +195,8 @@ HEAD~1` and commit again with the right message, then check the tree is
   never hardcoded. Auth cookies are `httpOnly`/`secure`/`sameSite`; web
   storage only for non-sensitive client state.
 - Dependencies: reuse an existing one before adding (check `package.json`);
-  weigh bundle size, maintenance, security, and MIT compatibility.
+  weigh bundle size, maintenance, security, and whether its licence can be
+  combined with the MPL-2.0 this project is under.
 - When editing a line, confirm nearby comments are still accurate.
 - Refactor with confidence — tests, types, and review catch mistakes. Update
   or remove tests to match the new structure; no orphaned tests or code.
