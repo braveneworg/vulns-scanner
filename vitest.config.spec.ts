@@ -200,6 +200,7 @@ describe('the measured source set', () => {
       'src/lib/scanner/test-utils/installed-browser.ts',
       'src/lib/scanner/test-utils/nvd-lookups.ts',
       'src/lib/scanner/test-utils/observation-fixture.ts',
+      'src/lib/scanner/test-utils/opening-browser.ts',
       'src/lib/scanner/test-utils/pattern-samples.ts',
       'src/lib/scanner/test-utils/scan-result-fixture.ts',
       'src/lib/services/ActiveScanService.ts',

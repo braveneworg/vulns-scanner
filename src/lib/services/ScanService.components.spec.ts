@@ -1,4 +1,5 @@
 import { buildObservation, findingNames, headersWith } from '@/lib/scanner/test-utils/observation-fixture';
+import { opening } from '@/lib/scanner/test-utils/opening-browser';
 import type { Advisory, AdvisorySet } from '@/lib/scanner/types/AdvisorySet';
 import type { NvdAdvisoryLookup } from '@/lib/scanner/types/NvdLookup';
 import type { PageLoad } from '@/lib/scanner/types/PageLoad';
@@ -60,11 +61,11 @@ const home: PageLoad = {
 const scan = (load: PageLoad, advisorySet?: AdvisorySet): Promise<ScanResult> =>
   runScan({
     entry: { enteredAddress: 'example.com', candidates: ['https://example.com/'], schemeTyped: true },
-    browser: {
+    openBrowser: opening({
       loadPage: () => Promise.resolve(load),
       readRobotsFile: () => Promise.resolve({ status: 'missing' }),
       checkPlainHttp: () => Promise.resolve('not-checked'),
-    },
+    }),
     advisories: advisorySet,
     pause: () => Promise.resolve(),
   });
@@ -158,11 +159,11 @@ describe('runScan looking Detected Components up in the NVD', () => {
   ): Promise<ScanResult> =>
     runScan({
       entry: { enteredAddress: 'example.com', candidates: ['https://example.com/'], schemeTyped: true },
-      browser: {
+      openBrowser: opening({
         loadPage: () => Promise.resolve(load),
         readRobotsFile: () => Promise.resolve({ status: 'missing' }),
         checkPlainHttp: () => Promise.resolve('not-checked'),
-      },
+      }),
       advisories,
       lookupNvdAdvisories,
       signal,

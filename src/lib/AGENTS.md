@@ -14,6 +14,12 @@ Read with [`src/AGENTS.md`](../AGENTS.md).
   anywhere, at any time: never put a pause, a queue or a "one at a time" rule
   around it, and never catch for it. Callers once did all three, and the pace
   still leaked between a scan and the re-check after it.
+  A scan (`runScan`) is handed a way to open a browser, never an open one. It
+  decides what the browser looks for, from the Advisory data and the Checks,
+  and closes it when the scan ends or is cancelled. Never open, configure or
+  close a browser around it: what the browser was asked for and what the scan
+  then matches must be decided in one place, or a mismatch finds nothing and
+  fails nowhere.
   A Report is written only through `ReportService`, which is handed a result
   and renders the document itself, so the two saved files cannot disagree.
   Never call `ReportRepository`'s `save` or `replace` from anywhere else.

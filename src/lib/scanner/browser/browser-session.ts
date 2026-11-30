@@ -3,14 +3,13 @@ import 'server-only';
 import { type Browser, type BrowserContext, chromium, type Page, type Response } from 'playwright-core';
 
 import { isClientErrorStatus, isRedirectStatus, isSuccessStatus } from '@/lib/http-status';
-import type { CodePattern } from '@/lib/scanner/types/CodePattern';
+import type { BrowserSearch } from '@/lib/scanner/types/BrowserSearch';
 import type { Observation } from '@/lib/scanner/types/Observation';
+import type { OpenedScanBrowser } from '@/lib/scanner/types/OpenScanBrowser';
 import type { PageLoad } from '@/lib/scanner/types/PageLoad';
 import type { PlainHttpBehaviour } from '@/lib/scanner/types/PlainHttpBehaviour';
 import type { RobotsFile } from '@/lib/scanner/types/RobotsFile';
 import type { RuntimeValue } from '@/lib/scanner/types/RuntimeValue';
-import type { ScanBrowser } from '@/lib/scanner/types/ScanBrowser';
-import type { SecretPattern } from '@/lib/scanner/types/SecretPattern';
 
 import { type BrowserIdentity, navigationHeaders, presentAsChrome, readChromeIdentity } from './browser-identity';
 import { submitAddresses } from './form-addresses';
@@ -52,20 +51,11 @@ const MAX_VISIBLE_TEXT_LENGTH = 100_000;
 const VISIBLE_TEXT_TIMEOUT_MS = 2000;
 const NO_RESPONSE: Unreachable = { kind: 'unreachable', reason: 'The page could not be loaded.' };
 
-export interface BrowserSession extends ScanBrowser {
-  close: () => Promise<void>;
-}
+/** The browser as a scan uses it, with the `close` the scan calls when it ends. */
+export type BrowserSession = OpenedScanBrowser;
 
-export interface BrowserSessionOptions {
-  /** Expressions to evaluate in every page, from the advisory data's runtime signatures. */
-  runtimeExpressions?: string[];
-  /** Regular-expression sources to look for inside the script files a page loads. */
-  contentPatterns?: string[];
-  /** Kinds of secret to look for inside those script files and the page's own HTML. */
-  secretPatterns?: SecretPattern[];
-  /** Kinds of unsafe code to look for inside those script files and the page's own HTML. */
-  codePatterns?: CodePattern[];
-}
+/** What to look for in every page. Each part may be left out, and then nothing of that kind is looked for. */
+export type BrowserSessionOptions = Partial<BrowserSearch>;
 
 /** What the browser saw of a page, before the session adds what it knows about the certificate. */
 type PageRecord = Omit<Observation, 'certificateProblem' | 'httpsUnavailable'>;
@@ -115,10 +105,10 @@ const openContext = (
   });
 
 /**
- * Asks the running page to evaluate each expression, so a library can report
- * its own version. The expressions come from the advisory data, never from the
- * Target, and they run inside the page's own sandbox: reading a value sends no
- * request. Each is wrapped and evaluated on its own, so one that throws, or is
+ * Asks the running page to evaluate each expression, so that software in it
+ * can report its own version. The expressions are handed to the session by
+ * whoever opened it, never taken from the Target, and they run inside the
+ * page's own sandbox: reading a value sends no request. Each is wrapped and evaluated on its own, so one that throws, or is
  * not valid JavaScript, answers nothing and spoils nothing else.
  */
 const askPage = async (page: Page, expressions: string[]): Promise<RuntimeValue[]> => {
@@ -420,7 +410,7 @@ const launchBrowser = async (): Promise<{ browser: Browser; identity: BrowserIde
   }
 };
 
-/** Launches the headless browser. The caller must `close()` the session when the scan ends. */
+/** Launches the headless browser. Whoever opens a session closes it; a scan opens and closes its own. */
 export const openBrowserSession = async ({
   runtimeExpressions = [],
   contentPatterns = [],

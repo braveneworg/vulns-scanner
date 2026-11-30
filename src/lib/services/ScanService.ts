@@ -1,14 +1,23 @@
 import 'server-only';
 
+import { CODE_PATTERNS } from '@/lib/scanner/checks/code-patterns';
 import { CHECK_CATALOGUE, runChecks } from '@/lib/scanner/checks/run-checks';
-import { detectComponents, matchComponents } from '@/lib/scanner/components/detected-components';
+import { SECRET_PATTERNS } from '@/lib/scanner/checks/secret-patterns';
+import {
+  contentPatternsOf,
+  detectComponents,
+  matchComponents,
+  runtimeExpressionsOf,
+} from '@/lib/scanner/components/detected-components';
 import { crawlableLinks } from '@/lib/scanner/crawl/page-links';
 import { isCrawlAllowed, parseRobotsRules, type RobotsRules } from '@/lib/scanner/crawl/robots-rules';
 import { detectBlock } from '@/lib/scanner/detect-block';
 import { mostSeriousFirst } from '@/lib/scanner/most-serious-first';
 import type { AdvisorySet, Library } from '@/lib/scanner/types/AdvisorySet';
+import type { BrowserSearch } from '@/lib/scanner/types/BrowserSearch';
 import { LOOKUP_UNAVAILABLE, type NvdAdvisoryLookup } from '@/lib/scanner/types/NvdLookup';
 import type { Observation } from '@/lib/scanner/types/Observation';
+import type { OpenScanBrowser } from '@/lib/scanner/types/OpenScanBrowser';
 import type { Outcome } from '@/lib/scanner/types/Outcome';
 import type { PageLoad } from '@/lib/scanner/types/PageLoad';
 import type { PageLoader } from '@/lib/scanner/types/PageLoader';
@@ -30,8 +39,12 @@ export interface ScanProgress {
 
 export interface RunScanOptions {
   entry: EntryAddresses;
-  browser: ScanBrowser;
-  /** The Advisory data to match components against. Without it, components are not detected. */
+  /**
+   * Opens the browser the scan loads pages in. The scan tells it what to look
+   * for, and closes it when the scan ends or is cancelled.
+   */
+  openBrowser: OpenScanBrowser;
+  /** The Advisory data to match components against. Without it, none is identified from Served Code. */
   advisories?: AdvisorySet;
   /** Injected so a scan's timestamps are deterministic under test. */
   now?: () => Date;
@@ -39,8 +52,8 @@ export interface RunScanOptions {
   pause?: (milliseconds: number) => Promise<void>;
   pageBudget?: number;
   /**
-   * Cancels the scan: between pages, and in the middle of an NVD lookup, which is handed this signal. The
-   * scan then rejects with the signal's reason.
+   * Cancels the scan. Its browser is closed at once, which abandons the page being loaded, and an NVD lookup
+   * under way is handed this signal. The scan then rejects with the signal's reason.
    */
   signal?: AbortSignal;
   onProgress?: (progress: ScanProgress) => void;
@@ -51,8 +64,8 @@ export interface RunScanOptions {
   lookupNvdAdvisories?: NvdAdvisoryLookup;
 }
 
-type CrawlOptions = Required<Pick<RunScanOptions, 'browser' | 'pause' | 'pageBudget' | 'onProgress'>> &
-  Pick<RunScanOptions, 'signal'>;
+type CrawlOptions = Required<Pick<RunScanOptions, 'pause' | 'pageBudget' | 'onProgress'>> &
+  Pick<RunScanOptions, 'signal'> & { browser: ScanBrowser };
 
 /** The parts of a result shared by every scan that ended at its entry page. */
 type StoppedAtEntry = Omit<ScanResult, 'target' | 'outcome' | 'outcomeDetail' | 'finishedAt'>;
@@ -229,6 +242,9 @@ type ResolvedOptions = Required<Omit<RunScanOptions, 'signal' | 'advisories'>> &
   Pick<RunScanOptions, 'signal'> &
   AdvisoryFacts;
 
+/** A scan under way: what it was asked to do, and the browser it opened for it. */
+type OpenedScan = Omit<ResolvedOptions, 'openBrowser'> & { browser: ScanBrowser };
+
 type AdvisoryFacts = Pick<ScanResult, 'advisorySource' | 'advisoriesAsOf'> & { libraries: Library[] };
 
 const advisoryFacts = (advisories: AdvisorySet | undefined): AdvisoryFacts =>
@@ -269,11 +285,7 @@ type Examination = Pick<
 >;
 
 /** Crawls the Target from its entry page, then runs component detection and the Checks over what was observed. */
-const examineTarget = async (
-  scan: ResolvedOptions,
-  entryObservation: Observation,
-  target: string
-): Promise<Examination> => {
+const examineTarget = async (scan: OpenedScan, entryObservation: Observation, target: string): Promise<Examination> => {
   // The entry page is always scanned because the user asked for it directly;
   // robots.txt governs only the links followed from it.
   const robots = await scan.browser.readRobotsFile(target);
@@ -303,17 +315,11 @@ const examineTarget = async (
   };
 };
 
-/**
- * Runs one Passive Scan: loads the entry page, follows links within the
- * Target, detects components, runs the Checks over the Observations and
- * returns the structured result. It never throws for anything the Target does
- * — an address that never answers and a Target that blocks the scan are
- * Outcomes, not errors. It rejects only when cancelled through `signal`.
- */
-export const runScan = async (options: RunScanOptions): Promise<ScanResult> => {
-  const scan = withDefaults(options);
+/** The scan itself, in a browser that is already open: from the entry page to the result. */
+const scanIn = async (scan: OpenedScan): Promise<ScanResult> => {
   const { entry, browser, now, signal } = scan;
 
+  // Cancelled while its browser was being opened: no page is loaded.
   signal?.throwIfAborted();
 
   const stoppedAtEntry: StoppedAtEntry = {
@@ -356,4 +362,52 @@ export const runScan = async (options: RunScanOptions): Promise<ScanResult> => {
   const examination = await examineTarget(scan, load.observation, target);
 
   return { ...stoppedAtEntry, target, ...examination, finishedAt: now().toISOString() };
+};
+
+/**
+ * What the browser is to look for in every page. It is decided here, beside
+ * the detection and the Checks that read what the browser then reports: both
+ * find a match by the very expression or pattern it was asked for with, so a
+ * browser asked for one list and a scan matching another would find nothing
+ * and fail nowhere.
+ */
+const whatToLookFor = (libraries: Library[]): BrowserSearch => ({
+  runtimeExpressions: runtimeExpressionsOf(libraries),
+  contentPatterns: contentPatternsOf(libraries),
+  secretPatterns: [...SECRET_PATTERNS],
+  codePatterns: [...CODE_PATTERNS],
+});
+
+/**
+ * Runs one Passive Scan: opens a browser, loads the entry page, follows links
+ * within the Target, detects components, runs the Checks over the
+ * Observations and returns the structured result. The browser is closed when
+ * the scan ends, however it ends.
+ *
+ * It never throws for anything the Target does: an address that never answers
+ * and a Target that blocks the scan are Outcomes, not errors. It rejects when
+ * cancelled through `signal`, and when no browser can be opened, since there
+ * is then no scan.
+ */
+export const runScan = async (options: RunScanOptions): Promise<ScanResult> => {
+  const { openBrowser, ...scan } = withDefaults(options);
+  const { signal } = scan;
+
+  signal?.throwIfAborted();
+
+  const browser = await openBrowser(whatToLookFor(scan.libraries));
+  // A browser that will not close must not cost the scan its result, or leave a rejection nobody waits for.
+  const close = (): Promise<void> => browser.close().catch(() => undefined);
+  // Closing the browser abandons the page being loaded, so a cancelled scan stops at once
+  // instead of waiting out a navigation timeout.
+  const closeAtOnce = (): void => void close();
+
+  signal?.addEventListener('abort', closeAtOnce, { once: true });
+
+  try {
+    return await scanIn({ ...scan, browser });
+  } finally {
+    signal?.removeEventListener('abort', closeAtOnce);
+    await close();
+  }
 };

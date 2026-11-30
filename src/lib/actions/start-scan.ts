@@ -7,9 +7,6 @@ import { revalidatePath } from 'next/cache';
 import { nvdApiKey } from '@/lib/nvd-api-key';
 import { loadAdvisorySet } from '@/lib/repositories/AdvisoryRepository';
 import { openBrowserSession } from '@/lib/scanner/browser/browser-session';
-import { CODE_PATTERNS } from '@/lib/scanner/checks/code-patterns';
-import { SECRET_PATTERNS } from '@/lib/scanner/checks/secret-patterns';
-import { contentPatternsOf, runtimeExpressionsOf } from '@/lib/scanner/components/detected-components';
 import { beginScan, endScan, type ScanHandle } from '@/lib/services/ActiveScanService';
 import { createNvdService } from '@/lib/services/NvdService';
 import { createReportService } from '@/lib/services/ReportService';
@@ -41,34 +38,16 @@ const MESSAGES = {
 const scanAndSave = async (entry: EntryAddresses, { signal, reportProgress }: ScanHandle): Promise<StartedScan> => {
   // Read first: a scan that cannot match components should fail before a browser is started.
   const advisories = await loadAdvisorySet();
-  const session = await openBrowserSession({
-    runtimeExpressions: runtimeExpressionsOf(advisories.libraries),
-    contentPatterns: contentPatternsOf(advisories.libraries),
-    secretPatterns: [...SECRET_PATTERNS],
-    codePatterns: [...CODE_PATTERNS],
+  const result = await runScan({
+    entry,
+    openBrowser: openBrowserSession,
+    advisories,
+    lookupNvdAdvisories: createNvdService({ apiKey: nvdApiKey() }).lookup,
+    signal,
+    onProgress: reportProgress,
   });
-  // Closing the browser abandons the page being loaded, so a cancelled scan stops at once
-  // instead of waiting out a navigation timeout.
-  const stopBrowser = (): void => void session.close();
 
-  signal.addEventListener('abort', stopBrowser, { once: true });
-
-  try {
-    const result = await runScan({
-      entry,
-      browser: session,
-      advisories,
-      lookupNvdAdvisories: createNvdService({ apiKey: nvdApiKey() }).lookup,
-      signal,
-      onProgress: reportProgress,
-    });
-    const reportId = await createReportService().save(result);
-
-    return { reportId };
-  } finally {
-    signal.removeEventListener('abort', stopBrowser);
-    await session.close();
-  }
+  return { reportId: await createReportService().save(result) };
 };
 
 // Internal error text can carry local paths, so only a fixed message leaves the server.
