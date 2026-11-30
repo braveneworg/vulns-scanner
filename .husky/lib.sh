@@ -1,4 +1,8 @@
 #!/bin/sh
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 # Shared helpers for the husky hooks. Sourced, never executed — git only ever
 # runs <hooksPath>/<hookname>, and husky's installer writes stubs for a fixed
 # list of hook names, so this file is invisible to both.

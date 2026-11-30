@@ -1,3 +1,7 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
 import { ADDRESS_INTO_PAGE, CODE_PATTERNS, STORED_CREDENTIAL } from '@/lib/scanner/checks/code-patterns';
 import { SECRET_PATTERNS } from '@/lib/scanner/checks/secret-patterns';
 import { type FixtureTarget, page, script, startFixtureTarget } from '@/lib/scanner/test-utils/fixture-target';

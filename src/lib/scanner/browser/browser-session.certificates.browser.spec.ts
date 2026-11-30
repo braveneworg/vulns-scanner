@@ -1,3 +1,7 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
 import { BRANDED_AS_CHROME, SENT_AS_CHROME } from '@/lib/scanner/test-utils/browser-identity-fixture';
 import {
   createUntrustedCertificate,

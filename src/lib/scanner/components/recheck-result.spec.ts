@@ -1,3 +1,7 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
 import { nvdCannotBeAsked as cannotBeAsked, nvdListing } from '@/lib/scanner/test-utils/nvd-lookups';
 import { findingNames } from '@/lib/scanner/test-utils/observation-fixture';
 import type { Advisory, AdvisorySet } from '@/lib/scanner/types/AdvisorySet';

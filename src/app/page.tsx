@@ -1,3 +1,7 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
 import { ReportList } from '@/components/report-list';
 import { ScanForm } from '@/components/scan-form';
 import { Alert, AlertDescription } from '@/components/ui/alert';

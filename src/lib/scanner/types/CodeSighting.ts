@@ -1,3 +1,7 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
 /**
  * Unsafe code found in the code a Target served, reported by the kind of the
  * pattern that recognised it. The code is the Target's own text and untrusted.

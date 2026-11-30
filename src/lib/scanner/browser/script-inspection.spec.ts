@@ -1,3 +1,7 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
 import { runInNewContext } from 'node:vm';
 
 import { AWS_KEY, FAKE_KEY, JQUERY_BANNER, WRITES_ADDRESS } from '@/lib/scanner/test-utils/inspection-fixture';

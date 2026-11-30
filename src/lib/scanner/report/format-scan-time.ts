@@ -1,3 +1,7 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
 const DATE_LENGTH = '2026-11-14'.length;
 const TIME_START = '2026-11-14T'.length;
 const TIME_END = '2026-11-14T10:00'.length;

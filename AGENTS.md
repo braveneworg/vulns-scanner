@@ -197,6 +197,13 @@ HEAD~1` and commit again with the right message, then check the tree is
 - Dependencies: reuse an existing one before adding (check `package.json`);
   weigh bundle size, maintenance, security, and whether its licence can be
   combined with the MPL-2.0 this project is under.
+- The project is under the MPL-2.0, which covers a file once its notice is
+  attached. Every source file written here (`.ts`, `.tsx`, `.js`, `.mjs`,
+  `.css`, shell and git hooks) begins with the three-line notice, after a
+  `#!` line where there is one; copy it from any file. Third-party files
+  (`src/components/ui/`, `src/app/shadcn.css`, `data/`) keep their own
+  licence and get no notice. `scripts/licence-notice.spec.ts` fails on either
+  mistake.
 - When editing a line, confirm nearby comments are still accurate.
 - Refactor with confidence — tests, types, and review catch mistakes. Update
   or remove tests to match the new structure; no orphaned tests or code.
