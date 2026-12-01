@@ -16,7 +16,7 @@
     "tanstack-query"
   ],
   "author": "Michaux Kelley <me@mkelley33.com>",
-  "license": "MIT",
+  "license": "MPL-2.0",
   "scripts": {
     "init-template": "tsx scripts/init-from-template.ts",
     "dev": "next dev --turbopack --hostname 127.0.0.1",

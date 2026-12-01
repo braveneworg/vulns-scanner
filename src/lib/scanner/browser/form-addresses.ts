@@ -1,3 +1,9 @@
+/* Copyright (c) 2026 Michaux Kelley
+ *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
 /**
  * Where each form submits to. It runs inside the Scanned Page, not in
  * this process, so it must stand alone: no imports, no outer variables.

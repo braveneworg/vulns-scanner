@@ -1,3 +1,9 @@
+/* Copyright (c) 2026 Michaux Kelley
+ *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
 import type { CodePattern } from '@/lib/scanner/types/CodePattern';
 import type { CodeSighting } from '@/lib/scanner/types/CodeSighting';
 import type { ContentMatch } from '@/lib/scanner/types/ContentMatch';

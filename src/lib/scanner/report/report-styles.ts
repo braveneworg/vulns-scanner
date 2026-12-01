@@ -1,3 +1,9 @@
+/* Copyright (c) 2026 Michaux Kelley
+ *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
 /**
  * The Report's stylesheet, inlined into the document. It must stay free of
  * anything that loads a resource (no web fonts, images or imports): the Report

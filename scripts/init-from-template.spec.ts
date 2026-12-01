@@ -1,3 +1,9 @@
+/* Copyright (c) 2026 Michaux Kelley
+ *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -396,6 +402,19 @@ describe('rewriteReadme', () => {
     expect(rewriteReadme(source, { ...META, author: '' })).toContain('MIT © the project authors');
   });
 
+  // The line names the licence by its SPDX identifier, and a project is free to change which one that is.
+  it('re-attributes the licence line whichever licence it names', () => {
+    const underMpl = source.replace('MIT © Michaux Kelley', 'MPL-2.0 © Michaux Kelley');
+
+    expect(rewriteReadme(underMpl, META)).toContain('MPL-2.0 © Ada Lovelace <ada@example.com>');
+  });
+
+  it('leaves alone a line of that shape anywhere but under the licence heading', () => {
+    const withNotice = source.replace('Some content that', 'Fonts © their makers. Some content that');
+
+    expect(rewriteReadme(withNotice, META)).toContain('Fonts © their makers.');
+  });
+
   it('collapses the blank-line runs left behind by removed lines', () => {
     expect(rewriteReadme(source, META)).not.toMatch(/\n{3,}/);
   });
@@ -423,6 +442,15 @@ describe('rewriteLicense', () => {
     const result = rewriteLicense(source, { ...META, author: '' });
 
     expect(result).toContain('Copyright (c) 2027 Michaux Kelley');
+  });
+
+  // The MPL's text names no copyright holder: who holds it is said in the README's licence line instead.
+  it('leaves a licence whose text names no copyright holder as it is', () => {
+    const mpl = ['Mozilla Public License Version 2.0', '==================================', '', '1. Definitions'].join(
+      '\n'
+    );
+
+    expect(rewriteLicense(mpl, META)).toBe(mpl);
   });
 });
 

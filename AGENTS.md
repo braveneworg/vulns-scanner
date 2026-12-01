@@ -195,7 +195,17 @@ HEAD~1` and commit again with the right message, then check the tree is
   never hardcoded. Auth cookies are `httpOnly`/`secure`/`sameSite`; web
   storage only for non-sensitive client state.
 - Dependencies: reuse an existing one before adding (check `package.json`);
-  weigh bundle size, maintenance, security, and MIT compatibility.
+  weigh bundle size, maintenance, security, and whether its licence can be
+  combined with the MPL-2.0 this project is under.
+- The project is under the MPL-2.0, which covers a file once its notice is
+  attached. Every source file written here (`.ts`, `.tsx`, `.js`, `.mjs`,
+  `.css`, shell and git hooks) begins with a `Copyright (c) <year> <holder>`
+  line and then the three-line notice, after a `#!` line where there is one;
+  copy both from any file. The licence names no copyright holder, so that
+  line is where a file says whose it is. Third-party files
+  (`src/components/ui/`, `src/app/shadcn.css`, `data/`) keep their own
+  licence and get neither. `scripts/licence-notice.spec.ts` fails on any of
+  these mistakes.
 - When editing a line, confirm nearby comments are still accurate.
 - Refactor with confidence — tests, types, and review catch mistakes. Update
   or remove tests to match the new structure; no orphaned tests or code.

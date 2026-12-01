@@ -1,3 +1,9 @@
+/* Copyright (c) 2026 Michaux Kelley
+ *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
 export type LoadFailure = { kind: 'certificate'; problem: string } | { kind: 'unreachable'; reason: string };
 
 /** Chromium reports a failed navigation as `net::ERR_…`; the code is the only part read. */

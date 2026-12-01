@@ -17,7 +17,8 @@ pnpm run init-template  # rewrites the template's identity, then deletes itself
 
 `init-template` takes the project name from the `origin` remote — override it with `--name`, and set the blurb and
 copyright holder with `--description` and `--author`. It rewrites `package.json` (name, description, version reset to
-`0.1.0`, template-only keywords dropped), `README.md`, `LICENSE`, and `COVERAGE_METRICS.md` — reseeding the coverage
+`0.1.0`, template-only keywords dropped), `README.md` (its licence line is where the copyright holder is named: the
+MPL's own text names none, so `LICENSE` is left as it is), and `COVERAGE_METRICS.md` — reseeding the coverage
 baseline from `vitest.config.ts`'s thresholds rather than inheriting this template's own numbers. It also removes
 `docs/lessons/` and every deep link into it — those files record incidents from this repository's history, not the new
 project's — leaving the convention in `AGENTS.md` so the new project writes its own. It then deletes itself, its spec,
@@ -208,4 +209,13 @@ See [`docs/lessons/tooling/typescript-7-has-no-js-compiler-api.md`](docs/lessons
 
 ## License
 
-MIT © Michaux Kelley
+MPL-2.0 © Michaux Kelley
+
+This project is under the [Mozilla Public License 2.0](LICENSE). Its own source files carry a copyright line and the
+notice the licence asks for; a file changed or added under it stays under it.
+
+Third-party material in this repository keeps its own licence:
+
+- `src/components/ui/` and `src/app/shadcn.css` come from [shadcn/ui](https://ui.shadcn.com) (MIT).
+- The Advisory data under `data/advisories/` comes from Retire.js (Apache-2.0, see
+  [`data/advisories/RETIRE-JS-LICENSE.txt`](data/advisories/RETIRE-JS-LICENSE.txt)).
