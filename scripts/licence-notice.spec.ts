@@ -1,4 +1,6 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
+/* Copyright (c) 2026 Michaux Kelley
+ *
+ * This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
@@ -26,6 +28,14 @@ const SOURCE = /\.(?:ts|tsx|js|mjs|css|sh)$|^\.husky\/[a-z-]+$/;
  */
 const THIRD_PARTY = [/^src\/components\/ui\/(?!.*\.spec\.tsx$)/, /^src\/app\/shadcn\.css$/, /^data\//];
 
+/**
+ * The line above the notice, naming who holds the copyright and from which
+ * year. Neither the licence's text nor its notice names a holder, so a file
+ * read on its own would otherwise say what its terms are and not whose it is.
+ * Any holder passes: a file written by someone else names its own.
+ */
+const COPYRIGHT_LINE = /^Copyright \(c\) \d{4} \S.*$/;
+
 const inOneLine = (text: string): string => text.replaceAll(/\s+/g, ' ').trim();
 
 /** The notice as the licence gives it, in Exhibit A of the LICENSE file itself. */
@@ -42,10 +52,11 @@ const trackedFiles = (): string[] =>
 
 const isThirdParty = (file: string): boolean => THIRD_PARTY.some((pattern) => pattern.test(file));
 
-/** The top of a file with its comment marks taken off, as one line of words. */
+/** The top of a file, below any `#!` line, with its comment marks taken off, as one line of words. */
 const topOf = (file: string): string =>
   inOneLine(
     readFileSync(join(REPO_ROOT, file), 'utf8')
+      .replace(/^#!.*\n/, '')
       .slice(0, 600)
       .replaceAll(/^\s*(?:\/\*|\*\/|\*|#|\/\/) ?/gm, '')
       .replaceAll('*/', '')
@@ -63,6 +74,16 @@ describe('the licence notice', () => {
 
   it('is at the top of every source file the project wrote', () => {
     const without = files.filter((file) => !isThirdParty(file) && !topOf(file).includes(notice));
+
+    expect(without).toEqual([]);
+  });
+
+  it('has above it only a line naming the copyright holder and the year', () => {
+    const without = files.filter((file) => {
+      const [aboveNotice = ''] = topOf(file).split(notice);
+
+      return !isThirdParty(file) && !COPYRIGHT_LINE.test(aboveNotice.trim());
+    });
 
     expect(without).toEqual([]);
   });

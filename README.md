@@ -211,8 +211,8 @@ See [`docs/lessons/tooling/typescript-7-has-no-js-compiler-api.md`](docs/lessons
 
 MPL-2.0 © Michaux Kelley
 
-This project is under the [Mozilla Public License 2.0](LICENSE). Its own source files carry the notice the licence
-asks for; a file changed or added under it stays under it.
+This project is under the [Mozilla Public License 2.0](LICENSE). Its own source files carry a copyright line and the
+notice the licence asks for; a file changed or added under it stays under it.
 
 Third-party material in this repository keeps its own licence:
 
