@@ -1,19 +1,23 @@
 {
-  "name": "next-kitchen-sink",
+  "name": "vulns-scanner",
   "version": "1.0.0",
-  "description": "A starter template for Next.js applications with React, TypeScript, Tailwind CSS, TanStack Query, and other essential tools.",
+  "description": "Examines a public website from the outside and reports the security weaknesses that can be observed without attacking it.",
   "type": "module",
   "engines": {
     "node": "^24.21.0"
   },
   "keywords": [
-    "starter",
-    "template",
+    "security",
+    "vulnerability-scanner",
+    "passive-scan",
+    "web-security",
+    "security-headers",
+    "retire-js",
+    "nvd",
+    "playwright",
     "nextjs",
     "react",
-    "typescript",
-    "tailwindcss",
-    "tanstack-query"
+    "typescript"
   ],
   "author": "Michaux Kelley <me@mkelley33.com>",
   "license": "MPL-2.0",
